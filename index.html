@@ -107,7 +107,7 @@
       border-radius: 50px;
       color: var(--text);
       font-family: 'Space Grotesk', sans-serif; font-size: 13px;
-      outline: none; backdrop-filter: blur(16px);
+      outline: none;
       transition: border-color .25s, box-shadow .25s;
     }
     #search-input:focus { border-color: var(--cyan); box-shadow: 0 0 20px var(--cglow); }
@@ -118,7 +118,7 @@
       background: rgba(5,14,32,0.97);
       border: 1px solid var(--panel-border);
       border-radius: 14px; overflow: hidden;
-      backdrop-filter: blur(20px); display: none;
+      display: none;
       max-height: 210px; overflow-y: auto;
       scrollbar-width: thin; scrollbar-color: var(--panel-border) transparent;
     }
@@ -127,15 +127,17 @@
 
     /* ── Timeline Panel ── */
     #panel {
-      position: fixed; top: 0; right: -450px;
+      position: fixed; top: 0; right: 0;
       width: 415px; height: 100vh;
-      background: var(--panel-bg);
-      backdrop-filter: blur(30px) saturate(1.5);
+      background: rgba(5,14,32,0.96);
       border-left: 1px solid var(--panel-border);
       z-index: 30; display: flex; flex-direction: column;
-      transition: right .48s cubic-bezier(0.16,1,.3,1);
+      transform: translate3d(100%, 0, 0);
+      transition: transform .36s cubic-bezier(0.16,1,.3,1);
+      will-change: transform;
+      contain: layout paint;
     }
-    #panel.open { right: 0; }
+    #panel.open { transform: translate3d(0, 0, 0); }
 
     #ph {
       padding: 24px 24px 16px; border-bottom: 1px solid var(--panel-border);
@@ -244,22 +246,23 @@
       color: var(--text) !important;
       font-size: 13px !important;
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5) !important;
-      backdrop-filter: blur(8px) !important;
       z-index: 9999 !important;
       pointer-events: none !important;
     }
 
     /* ── LEFT PANEL ── */
     #lpanel {
-      position: fixed; top: 0; left: -340px;
+      position: fixed; top: 0; left: 0;
       width: 320px; height: 100vh;
-      background: var(--panel-bg);
-      backdrop-filter: blur(30px) saturate(1.5);
+      background: rgba(5,14,32,0.96);
       border-right: 1px solid var(--panel-border);
       z-index: 30; display: flex; flex-direction: column;
-      transition: left .48s cubic-bezier(0.16,1,.3,1);
+      transform: translate3d(-100%, 0, 0);
+      transition: transform .36s cubic-bezier(0.16,1,.3,1);
+      will-change: transform;
+      contain: layout paint;
     }
-    #lpanel.open { left: 0; }
+    #lpanel.open { transform: translate3d(0, 0, 0); }
 
     #ltoggle {
       position: fixed; top: 50%; left: 0;
@@ -273,7 +276,6 @@
       color: var(--cyan); font-size: 13px;
       cursor: pointer; display: flex; align-items: center; justify-content: center;
       transition: all .3s; writing-mode: vertical-rl;
-      backdrop-filter: blur(10px);
     }
     #ltoggle:hover { background: rgba(79,195,247,0.15); box-shadow: 4px 0 16px var(--cglow); }
     #lpanel.open ~ #ltoggle { left: 320px; }
@@ -1962,7 +1964,7 @@ function parseYear(yr) {
   let lastDraw = 0;
 
   function starCount() {
-    return innerWidth < 720 ? 90 : 160;
+    return innerWidth < 720 ? 50 : 90;
   }
   function resize() {
     const ratio = Math.min(window.devicePixelRatio || 1, 1.25);
@@ -1984,7 +1986,7 @@ function parseYear(yr) {
   }
   function draw(now) {
     requestAnimationFrame(draw);
-    if (now - lastDraw < 50) return;
+    if (now - lastDraw < 100) return;
     lastDraw = now;
     x.clearRect(0, 0, innerWidth, innerHeight);
     for (const s of stars) {
@@ -2008,8 +2010,7 @@ let selected = null;
 let hovered = null;
 let countryList = [];
 let autoRotateTween = null;
-let globeRefreshFrame = null;
-const GLOBE_AUTO_ROTATE_SPEED = 0.28;
+const GLOBE_AUTO_ROTATE_SPEED = 0.22;
 
 // Initialize Globe.gl
 const myGlobe = Globe()(document.getElementById('globeViz'))
@@ -2017,30 +2018,24 @@ const myGlobe = Globe()(document.getElementById('globeViz'))
   .height(window.innerHeight)
   .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-dark.jpg')
   .backgroundColor('rgba(2,8,20,1)') // Dark solid — avoids WebGL alpha issues with file://
-  .showAtmosphere(true)
-  .atmosphereColor('#4fc3f7')
-  .atmosphereAltitude(0.15)
-  .polygonsTransitionDuration(80)
+  .showAtmosphere(false)
+  .polygonsTransitionDuration(0)
   
   // Custom Polygon Highlighting & Extrusion
   .polygonAltitude(feat => {
-    if (feat === selected) return 0.026;
-    if (feat === hovered) return 0.014;
-    return 0.006;
+    if (feat === selected) return 0.014;
+    return 0.003;
   })
   .polygonCapColor(feat => {
     if (feat === selected) return 'rgba(255, 208, 96, 0.55)';
-    if (feat === hovered) return 'rgba(79, 195, 247, 0.38)';
     return 'rgba(79, 195, 247, 0.08)';
   })
   .polygonSideColor(feat => {
     if (feat === selected) return 'rgba(255, 208, 96, 0.18)';
-    if (feat === hovered) return 'rgba(79, 195, 247, 0.18)';
     return 'rgba(79, 195, 247, 0.02)';
   })
   .polygonStrokeColor(feat => {
     if (feat === selected) return 'rgba(255, 208, 96, 0.95)';
-    if (feat === hovered) return 'rgba(79, 195, 247, 0.85)';
     return 'rgba(79, 195, 247, 0.28)';
   })
   .polygonLabel(feat => {
@@ -2058,7 +2053,6 @@ const myGlobe = Globe()(document.getElementById('globeViz'))
     hovered = feat;
     // Set custom grab/pointer cursor
     document.getElementById('globeViz').style.cursor = feat ? 'pointer' : 'grab';
-    scheduleGlobeRefresh();
   })
   .onPolygonClick(feat => {
     if (feat) {
@@ -2073,17 +2067,11 @@ const myGlobe = Globe()(document.getElementById('globeViz'))
   });
 
 function refreshGlobe() {
-  globeRefreshFrame = null;
   myGlobe
     .polygonCapColor(myGlobe.polygonCapColor())
     .polygonSideColor(myGlobe.polygonSideColor())
     .polygonStrokeColor(myGlobe.polygonStrokeColor())
     .polygonAltitude(myGlobe.polygonAltitude());
-}
-
-function scheduleGlobeRefresh() {
-  if (globeRefreshFrame) return;
-  globeRefreshFrame = requestAnimationFrame(refreshGlobe);
 }
 
 function setAutoRotateSmooth(enabled) {
@@ -2147,16 +2135,16 @@ myGlobe.onGlobeReady(() => {
   controls.autoRotate = true;
   controls.autoRotateSpeed = GLOBE_AUTO_ROTATE_SPEED;
   controls.enableDamping = true;
-  controls.dampingFactor = 0.055;
-  controls.rotateSpeed = 0.34;
-  controls.zoomSpeed = 0.48;
+  controls.dampingFactor = 0.04;
+  controls.rotateSpeed = 0.28;
+  controls.zoomSpeed = 0.42;
   controls.panSpeed = 0.45;
   controls.minDistance = 210;
   controls.maxDistance = 520;
 
   const renderer = myGlobe.renderer && myGlobe.renderer();
   if (renderer) {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    renderer.setPixelRatio(1);
   }
 });
 
