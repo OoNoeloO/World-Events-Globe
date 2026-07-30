@@ -64,6 +64,7 @@
       z-index: 1;
       width: 100vw !important;
       height: 100vh !important;
+      touch-action: none;
     }
     #globeViz canvas {
       display: block;
@@ -1958,20 +1959,34 @@ function parseYear(yr) {
   const c = document.getElementById('stars');
   const x = c.getContext('2d');
   let stars = [];
+  let lastDraw = 0;
 
-  function resize() { c.width = innerWidth; c.height = innerHeight; }
-  function init(n) {
+  function starCount() {
+    return innerWidth < 720 ? 90 : 160;
+  }
+  function resize() {
+    const ratio = Math.min(window.devicePixelRatio || 1, 1.25);
+    c.width = Math.floor(innerWidth * ratio);
+    c.height = Math.floor(innerHeight * ratio);
+    c.style.width = `${innerWidth}px`;
+    c.style.height = `${innerHeight}px`;
+    x.setTransform(ratio, 0, 0, ratio, 0, 0);
+  }
+  function init(n = starCount()) {
     stars = Array.from({length: n}, () => ({
-      px: Math.random() * c.width,
-      py: Math.random() * c.height,
+      px: Math.random() * innerWidth,
+      py: Math.random() * innerHeight,
       r:  Math.random() * 1.2 + 0.2,
       a:  Math.random(),
       sp: Math.random() * 0.007 + 0.002,
       d:  Math.random() > .5 ? 1 : -1
     }));
   }
-  function draw() {
-    x.clearRect(0, 0, c.width, c.height);
+  function draw(now) {
+    requestAnimationFrame(draw);
+    if (now - lastDraw < 50) return;
+    lastDraw = now;
+    x.clearRect(0, 0, innerWidth, innerHeight);
     for (const s of stars) {
       s.a += s.sp * s.d;
       if (s.a >= 1) { s.a = 1; s.d = -1; }
@@ -1981,10 +1996,9 @@ function parseYear(yr) {
       x.fillStyle = `rgba(190,215,255,${s.a})`;
       x.fill();
     }
-    requestAnimationFrame(draw);
   }
-  resize(); init(300); draw();
-  window.addEventListener('resize', () => { resize(); init(300); });
+  resize(); init(); requestAnimationFrame(draw);
+  window.addEventListener('resize', () => { resize(); init(); }, { passive: true });
 })();
 
 // ═══════════════════════════════════════════════════════════
@@ -1994,7 +2008,8 @@ let selected = null;
 let hovered = null;
 let countryList = [];
 let autoRotateTween = null;
-const GLOBE_AUTO_ROTATE_SPEED = 0.38;
+let globeRefreshFrame = null;
+const GLOBE_AUTO_ROTATE_SPEED = 0.28;
 
 // Initialize Globe.gl
 const myGlobe = Globe()(document.getElementById('globeViz'))
@@ -2005,12 +2020,12 @@ const myGlobe = Globe()(document.getElementById('globeViz'))
   .showAtmosphere(true)
   .atmosphereColor('#4fc3f7')
   .atmosphereAltitude(0.15)
-  .polygonsTransitionDuration(280)
+  .polygonsTransitionDuration(80)
   
   // Custom Polygon Highlighting & Extrusion
   .polygonAltitude(feat => {
-    if (feat === selected) return 0.04;
-    if (feat === hovered) return 0.025;
+    if (feat === selected) return 0.026;
+    if (feat === hovered) return 0.014;
     return 0.006;
   })
   .polygonCapColor(feat => {
@@ -2043,7 +2058,7 @@ const myGlobe = Globe()(document.getElementById('globeViz'))
     hovered = feat;
     // Set custom grab/pointer cursor
     document.getElementById('globeViz').style.cursor = feat ? 'pointer' : 'grab';
-    refreshGlobe();
+    scheduleGlobeRefresh();
   })
   .onPolygonClick(feat => {
     if (feat) {
@@ -2058,11 +2073,17 @@ const myGlobe = Globe()(document.getElementById('globeViz'))
   });
 
 function refreshGlobe() {
+  globeRefreshFrame = null;
   myGlobe
     .polygonCapColor(myGlobe.polygonCapColor())
     .polygonSideColor(myGlobe.polygonSideColor())
     .polygonStrokeColor(myGlobe.polygonStrokeColor())
     .polygonAltitude(myGlobe.polygonAltitude());
+}
+
+function scheduleGlobeRefresh() {
+  if (globeRefreshFrame) return;
+  globeRefreshFrame = requestAnimationFrame(refreshGlobe);
 }
 
 function setAutoRotateSmooth(enabled) {
@@ -2126,16 +2147,16 @@ myGlobe.onGlobeReady(() => {
   controls.autoRotate = true;
   controls.autoRotateSpeed = GLOBE_AUTO_ROTATE_SPEED;
   controls.enableDamping = true;
-  controls.dampingFactor = 0.085;
-  controls.rotateSpeed = 0.42;
-  controls.zoomSpeed = 0.55;
+  controls.dampingFactor = 0.055;
+  controls.rotateSpeed = 0.34;
+  controls.zoomSpeed = 0.48;
   controls.panSpeed = 0.45;
   controls.minDistance = 210;
   controls.maxDistance = 520;
 
   const renderer = myGlobe.renderer && myGlobe.renderer();
   if (renderer) {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
   }
 });
 
