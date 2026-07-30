@@ -514,7 +514,7 @@
     }
 
     /* ── Audio Toggle ── */
-    #audio-toggle {
+    #audio-toggle, #performance-toggle {
       pointer-events: auto;
       margin-top: 10px;
       padding: 6px 14px;
@@ -531,10 +531,22 @@
       gap: 6px;
       transition: all 0.2s;
     }
-    #audio-toggle:hover {
+    #audio-toggle:hover, #performance-toggle:hover {
       background: rgba(79, 195, 247, 0.15);
       border-color: var(--cyan);
       box-shadow: 0 0 12px var(--cglow);
+    }
+    #header-controls {
+      pointer-events: auto;
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: center;
+    }
+    #performance-toggle.active {
+      background: rgba(79, 195, 247, 0.18);
+      border-color: rgba(79, 195, 247, 0.72);
+      color: var(--text);
     }
     #quiz-start-btn:hover {
       background: linear-gradient(135deg, rgba(79, 195, 247, 0.35) 0%, rgba(79, 195, 247, 0.12) 100%) !important;
@@ -556,7 +568,10 @@
 <div id="hdr">
   <h1>🌍 World Events Globe</h1>
   <p>Spin the Earth · Click any country · Explore its history</p>
-  <button id="audio-toggle" title="Toggle Sound">🔇 Sound Off</button>
+  <div id="header-controls">
+    <button id="performance-toggle" class="active" title="Toggle Performance Mode">⚡ Performance On</button>
+    <button id="audio-toggle" title="Toggle Sound">🔇 Sound Off</button>
+  </div>
 </div>
 
 <div id="hint">🖱 Drag to rotate &nbsp;·&nbsp; Scroll to zoom &nbsp;·&nbsp; Click a country</div>
@@ -2009,7 +2024,11 @@ function parseYear(yr) {
 let selected = null;
 let hovered = null;
 let countryList = [];
+let allCountryFeatures = [];
 let autoRotateTween = null;
+let performanceMode = true;
+let polygonsHiddenForMotion = false;
+let restorePolygonTimer = null;
 const GLOBE_AUTO_ROTATE_SPEED = 0.22;
 
 // Initialize Globe.gl
@@ -2074,6 +2093,39 @@ function refreshGlobe() {
     .polygonAltitude(myGlobe.polygonAltitude());
 }
 
+function setPolygonLayerHidden(hidden) {
+  if (polygonsHiddenForMotion === hidden) return;
+  polygonsHiddenForMotion = hidden;
+  myGlobe.polygonsData(hidden ? [] : allCountryFeatures);
+  if (!hidden) refreshGlobe();
+}
+
+function hidePolygonsDuringMotion() {
+  if (!performanceMode || !allCountryFeatures.length || selected) return;
+  if (restorePolygonTimer) clearTimeout(restorePolygonTimer);
+  setPolygonLayerHidden(true);
+}
+
+function restorePolygonsAfterMotion(delay = 180) {
+  if (restorePolygonTimer) clearTimeout(restorePolygonTimer);
+  restorePolygonTimer = setTimeout(() => {
+    restorePolygonTimer = null;
+    setPolygonLayerHidden(false);
+  }, delay);
+}
+
+function updatePerformanceButton() {
+  const btn = document.getElementById('performance-toggle');
+  btn.classList.toggle('active', performanceMode);
+  btn.textContent = performanceMode ? '⚡ Performance On' : '⚡ Performance Off';
+}
+
+function togglePerformanceMode() {
+  performanceMode = !performanceMode;
+  if (!performanceMode) setPolygonLayerHidden(false);
+  updatePerformanceButton();
+}
+
 function setAutoRotateSmooth(enabled) {
   const controls = myGlobe.controls();
   const startSpeed = controls.autoRotateSpeed || 0;
@@ -2106,6 +2158,7 @@ function setAutoRotateSmooth(enabled) {
 }
 
 function selectCountry(feat) {
+  setPolygonLayerHidden(false);
   selected = feat;
   
   setAutoRotateSmooth(false);
@@ -2141,6 +2194,8 @@ myGlobe.onGlobeReady(() => {
   controls.panSpeed = 0.45;
   controls.minDistance = 210;
   controls.maxDistance = 520;
+  controls.addEventListener('start', hidePolygonsDuringMotion);
+  controls.addEventListener('end', () => restorePolygonsAfterMotion());
 
   const renderer = myGlobe.renderer && myGlobe.renderer();
   if (renderer) {
@@ -2917,6 +2972,9 @@ class AudioSystem {
 }
 const sfx = new AudioSystem();
 
+document.getElementById('performance-toggle').addEventListener('click', togglePerformanceMode);
+updatePerformanceButton();
+
 // Toggle sound button click
 document.getElementById('audio-toggle').addEventListener('click', () => {
   const isMuted = sfx.toggle();
@@ -2959,6 +3017,7 @@ document.getElementById('quiz-stop-btn').addEventListener('click', () => {
 fetch('https://cdn.jsdelivr.net/gh/vasturiano/globe.gl/example/datasets/ne_110m_admin_0_countries.geojson')
   .then(res => res.json())
   .then(geojson => {
+    allCountryFeatures = geojson.features;
     countryList = geojson.features
       .map(f => ({
         name: featureCountryName(f),
@@ -2967,7 +3026,7 @@ fetch('https://cdn.jsdelivr.net/gh/vasturiano/globe.gl/example/datasets/ne_110m_
       .filter(c => c.name);
 
     // Load geometry features into globe
-    myGlobe.polygonsData(geojson.features);
+    myGlobe.polygonsData(allCountryFeatures);
 
     // Fade out loading screen
     setTimeout(() => {
