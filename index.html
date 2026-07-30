@@ -1,0 +1,2976 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>World Events Globe | Interactive Country Timeline</title>
+  <meta name="description" content="Explore the history of every country on an interactive 3D Earth globe. Click any country to reveal its historical timeline." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='50' font-size='52'%3E%F0%9F%8C%8D%3C/text%3E%3C/svg%3E" />
+  <script>
+    window.addEventListener('error', function(e) {
+      const errDiv = document.createElement('div');
+      errDiv.id = 'js-debug-error';
+      errDiv.style.position = 'fixed';
+      errDiv.style.top = '10px';
+      errDiv.style.left = '10px';
+      errDiv.style.background = 'rgba(255, 0, 0, 0.95)';
+      errDiv.style.color = 'white';
+      errDiv.style.padding = '20px';
+      errDiv.style.zIndex = '99999';
+      errDiv.style.fontFamily = 'monospace';
+      errDiv.style.fontSize = '14px';
+      errDiv.style.whiteSpace = 'pre-wrap';
+      errDiv.style.maxWidth = '90vw';
+      errDiv.style.borderRadius = '8px';
+      errDiv.style.boxShadow = '0 10px 30px rgba(0,0,0,0.5)';
+      errDiv.textContent = 'JS Error: ' + e.message + '\nat ' + e.filename + ':' + e.lineno + '\nStack: ' + (e.error ? e.error.stack : 'N/A');
+      document.body.appendChild(errDiv);
+    });
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg:    #020814;
+      --cyan:  #4fc3f7;
+      --cglow: rgba(79,195,247,0.35);
+      --gold:  #ffd060;
+      --gglow: rgba(255,208,96,0.4);
+      --panel-bg:     rgba(5,14,32,0.90);
+      --panel-border: rgba(79,195,247,0.18);
+      --text:  #e4f2fb;
+      --muted: #6a9db8;
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      font-family: 'Space Grotesk', sans-serif;
+      color: var(--text);
+    }
+
+    /* ── Canvases ── */
+    #stars {
+      position: fixed; inset: 0;
+      display: block;
+      z-index: 0; pointer-events: none;
+    }
+    #globeViz {
+      position: fixed; inset: 0;
+      display: block;
+      z-index: 1;
+      width: 100vw !important;
+      height: 100vh !important;
+    }
+    #globeViz canvas {
+      display: block;
+    }
+
+    /* ── Header ── */
+    #hdr {
+      position: fixed; top: 22px; left: 50%;
+      transform: translateX(-50%);
+      z-index: 20; text-align: center; pointer-events: none;
+    }
+    #hdr h1 {
+      font-size: 21px; font-weight: 700;
+      background: linear-gradient(120deg, #4fc3f7 15%, #b39ddb 85%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text; letter-spacing: 0.4px;
+    }
+    #hdr p { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+    /* ── Hint ── */
+    #hint {
+      position: fixed; bottom: 84px; left: 50%;
+      transform: translateX(-50%);
+      z-index: 20; font-size: 12px; color: var(--muted);
+      pointer-events: none; white-space: nowrap;
+      animation: breathe 2.6s ease-in-out infinite;
+    }
+    @keyframes breathe { 0%,100%{opacity:.3} 50%{opacity:.85} }
+
+    /* ── Search ── */
+    #search-wrap {
+      position: fixed; bottom: 26px; left: 50%;
+      transform: translateX(-50%);
+      z-index: 20; width: 290px;
+    }
+    #search-input {
+      width: 100%; padding: 10px 18px;
+      background: rgba(5,14,32,0.88);
+      border: 1px solid var(--panel-border);
+      border-radius: 50px;
+      color: var(--text);
+      font-family: 'Space Grotesk', sans-serif; font-size: 13px;
+      outline: none; backdrop-filter: blur(16px);
+      transition: border-color .25s, box-shadow .25s;
+    }
+    #search-input:focus { border-color: var(--cyan); box-shadow: 0 0 20px var(--cglow); }
+    #search-input::placeholder { color: var(--muted); }
+
+    #search-results {
+      position: absolute; bottom: calc(100% + 7px); left: 0; right: 0;
+      background: rgba(5,14,32,0.97);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px; overflow: hidden;
+      backdrop-filter: blur(20px); display: none;
+      max-height: 210px; overflow-y: auto;
+      scrollbar-width: thin; scrollbar-color: var(--panel-border) transparent;
+    }
+    .sr { padding: 9px 18px; cursor: pointer; font-size: 13px; transition: background .15s, color .15s; }
+    .sr:hover, .sr.active { background: rgba(79,195,247,0.12); color: var(--cyan); }
+
+    /* ── Timeline Panel ── */
+    #panel {
+      position: fixed; top: 0; right: -450px;
+      width: 415px; height: 100vh;
+      background: var(--panel-bg);
+      backdrop-filter: blur(30px) saturate(1.5);
+      border-left: 1px solid var(--panel-border);
+      z-index: 30; display: flex; flex-direction: column;
+      transition: right .48s cubic-bezier(0.16,1,.3,1);
+    }
+    #panel.open { right: 0; }
+
+    #ph {
+      padding: 24px 24px 16px; border-bottom: 1px solid var(--panel-border);
+      background: rgba(79,195,247,0.03); flex-shrink: 0; position: relative;
+    }
+    #pf { font-size: 40px; line-height: 1; margin-bottom: 7px; }
+    #pn { font-size: 23px; font-weight: 700; }
+    #ps { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    #cbtn {
+      position: absolute; top: 16px; right: 16px;
+      width: 32px; height: 32px; border-radius: 50%;
+      border: 1px solid var(--panel-border);
+      background: rgba(79,195,247,0.07);
+      color: var(--cyan); font-size: 15px;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      transition: all .2s;
+    }
+    #cbtn:hover { background: rgba(79,195,247,0.2); box-shadow: 0 0 14px var(--cglow); }
+
+    #pstats {
+      display: flex; padding: 12px 24px;
+      border-bottom: 1px solid var(--panel-border); flex-shrink: 0; gap: 14px;
+    }
+    .st { flex: 1; }
+    .stv { font-size: 17px; font-weight: 700; color: var(--cyan); }
+    .stl { font-size: 10px; color: var(--muted); margin-top: 1px; text-transform: uppercase; letter-spacing: .5px; }
+
+    #tscroll {
+      flex: 1; overflow-y: auto; padding: 22px 24px;
+      scrollbar-width: thin; scrollbar-color: var(--panel-border) transparent;
+    }
+    #tscroll::-webkit-scrollbar { width: 3px; }
+    #tscroll::-webkit-scrollbar-thumb { background: var(--panel-border); border-radius: 4px; }
+
+    #tbody {
+      position: relative; padding-left: 26px;
+    }
+    #tbody::before {
+      content: ''; position: absolute; left: 4px; top: 6px; bottom: 0;
+      width: 2px; background: linear-gradient(to bottom, var(--cyan), rgba(79,195,247,0.05));
+      border-radius: 2px;
+    }
+
+    .tev {
+      position: relative; margin-bottom: 20px;
+      opacity: 0; animation: fadeUp .38s ease forwards;
+    }
+    .tev:nth-child(1){animation-delay:.04s}.tev:nth-child(2){animation-delay:.08s}
+    .tev:nth-child(3){animation-delay:.12s}.tev:nth-child(4){animation-delay:.16s}
+    .tev:nth-child(5){animation-delay:.20s}.tev:nth-child(6){animation-delay:.24s}
+    .tev:nth-child(7){animation-delay:.28s}.tev:nth-child(8){animation-delay:.32s}
+    .tev:nth-child(9){animation-delay:.36s}.tev:nth-child(10){animation-delay:.40s}
+    .tev:nth-child(11){animation-delay:.44s}.tev:nth-child(12){animation-delay:.48s}
+
+    @keyframes fadeUp { from{opacity:0;transform:translateY(9px)} to{opacity:1;transform:translateY(0)} }
+
+    .tdot {
+      position: absolute; left: -22px; top: 6px;
+      width: 11px; height: 11px; border-radius: 50%;
+      border: 2px solid var(--cyan); background: var(--bg);
+      box-shadow: 0 0 6px var(--cglow);
+    }
+    .tev:first-child .tdot { background: var(--cyan); box-shadow: 0 0 12px var(--cyan); }
+
+    .tcard {
+      background: rgba(255,255,255,0.022);
+      border: 1px solid rgba(79,195,247,0.07);
+      border-radius: 11px; padding: 11px 14px;
+      transition: background .18s, border-color .18s, transform .18s;
+    }
+    .tcard:hover { background: rgba(79,195,247,0.055); border-color: rgba(79,195,247,0.2); transform: translateX(4px); }
+
+    .tyr  { font-size: 10px; font-weight: 700; color: var(--cyan); letter-spacing: 1px; text-transform: uppercase; }
+    .ttl  { font-size: 14px; font-weight: 600; margin: 4px 0 5px; }
+    .tdsc { font-size: 12px; color: var(--muted); line-height: 1.65; }
+
+    .nodata { text-align: center; padding: 40px 16px; color: var(--muted); }
+    .nodata .ndi { font-size: 44px; margin-bottom: 10px; }
+    .nodata p { font-size: 13px; }
+
+    /* ── Loading ── */
+    #loading {
+      position: fixed; inset: 0; background: var(--bg);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 999; transition: opacity .8s ease;
+    }
+    #loading.gone { opacity: 0; pointer-events: none; }
+    .lring {
+      width: 64px; height: 64px; border-radius: 50%;
+      border: 3px solid rgba(79,195,247,0.12);
+      border-top-color: var(--cyan);
+      animation: spin 1s linear infinite; margin-bottom: 16px;
+    }
+    @keyframes spin { to{transform:rotate(360deg)} }
+    #loading p { font-size: 13px; color: var(--muted); }
+
+
+    /* Custom tooltip styling for globe.gl */
+    .scene-tooltip {
+      background: rgba(5, 14, 32, 0.95) !important;
+      border: 1px solid rgba(79, 195, 247, 0.35) !important;
+      border-radius: 8px !important;
+      padding: 7px 12px !important;
+      font-family: 'Space Grotesk', sans-serif !important;
+      color: var(--text) !important;
+      font-size: 13px !important;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5) !important;
+      backdrop-filter: blur(8px) !important;
+      z-index: 9999 !important;
+      pointer-events: none !important;
+    }
+
+    /* ── LEFT PANEL ── */
+    #lpanel {
+      position: fixed; top: 0; left: -340px;
+      width: 320px; height: 100vh;
+      background: var(--panel-bg);
+      backdrop-filter: blur(30px) saturate(1.5);
+      border-right: 1px solid var(--panel-border);
+      z-index: 30; display: flex; flex-direction: column;
+      transition: left .48s cubic-bezier(0.16,1,.3,1);
+    }
+    #lpanel.open { left: 0; }
+
+    #ltoggle {
+      position: fixed; top: 50%; left: 0;
+      transform: translateY(-50%);
+      z-index: 31;
+      width: 28px; height: 56px;
+      background: rgba(5,14,32,0.90);
+      border: 1px solid var(--panel-border);
+      border-left: none;
+      border-radius: 0 10px 10px 0;
+      color: var(--cyan); font-size: 13px;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      transition: all .3s; writing-mode: vertical-rl;
+      backdrop-filter: blur(10px);
+    }
+    #ltoggle:hover { background: rgba(79,195,247,0.15); box-shadow: 4px 0 16px var(--cglow); }
+    #lpanel.open ~ #ltoggle { left: 320px; }
+
+    /* tabs */
+    #ltabs {
+      display: flex; border-bottom: 1px solid var(--panel-border);
+      flex-shrink: 0;
+    }
+    .ltab {
+      flex: 1; padding: 14px 0; text-align: center;
+      font-size: 12px; font-weight: 600; letter-spacing: .4px;
+      color: var(--muted); cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all .2s;
+    }
+    .ltab.active { color: var(--cyan); border-bottom-color: var(--cyan); }
+    .ltab:hover:not(.active) { color: var(--text); }
+
+    /* tab panes */
+    .lpane { flex: 1; overflow-y: auto; display: none; flex-direction: column; }
+    .lpane.active { display: flex; }
+    .lpane::-webkit-scrollbar { width: 3px; }
+    .lpane::-webkit-scrollbar-thumb { background: var(--panel-border); }
+
+    /* ── QUIZ ── */
+    #quiz-status {
+      padding: 14px 18px 0;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    #quiz-score {
+      font-size: 12px; font-weight: 700; color: var(--cyan);
+    }
+    #quiz-streak {
+      font-size: 11px; color: var(--muted);
+    }
+    #quiz-clue-wrap {
+      margin: 12px 18px;
+      background: rgba(79,195,247,0.05);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px; padding: 16px;
+      flex-shrink: 0;
+    }
+    #quiz-badge {
+      font-size: 9px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 1.2px; color: var(--cyan);
+      display: flex; align-items: center; gap: 5px;
+      margin-bottom: 9px;
+    }
+    #quiz-clue-text {
+      font-size: 13px; line-height: 1.7; color: var(--text);
+      margin-bottom: 10px;
+    }
+    #quiz-hint {
+      font-size: 11px; color: var(--muted);
+      display: flex; align-items: center; gap: 5px;
+    }
+    #quiz-feedback {
+      margin: 0 18px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px; font-weight: 600;
+      text-align: center;
+      display: none;
+      animation: factIn .3s ease;
+    }
+    #quiz-feedback.correct {
+      display: block;
+      background: rgba(76,175,80,0.15);
+      border: 1px solid rgba(76,175,80,0.4);
+      color: #81c784;
+    }
+    #quiz-feedback.wrong {
+      display: block;
+      background: rgba(244,67,54,0.12);
+      border: 1px solid rgba(244,67,54,0.35);
+      color: #ef9a9a;
+      animation: shake .35s ease;
+    }
+    @keyframes shake {
+      0%,100%{transform:translateX(0)} 20%{transform:translateX(-6px)} 60%{transform:translateX(6px)}
+    }
+    #quiz-attempts {
+      margin: 8px 18px 0;
+      display: flex; gap: 5px; align-items: center;
+    }
+    .attempt-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: rgba(244,67,54,0.7);
+      transition: background .3s;
+    }
+    .attempt-dot.used { background: rgba(100,100,120,0.4); }
+    #quiz-next-btn, #quiz-skip-btn {
+      margin: 12px 18px 0;
+      padding: 9px 16px;
+      border-radius: 9px;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all .2s;
+      display: none;
+    }
+    #quiz-next-btn {
+      background: rgba(79,195,247,0.15);
+      border: 1px solid rgba(79,195,247,0.4);
+      color: var(--cyan);
+    }
+    #quiz-next-btn:hover { background: rgba(79,195,247,0.28); box-shadow: 0 0 14px var(--cglow); }
+    #quiz-skip-btn {
+      background: transparent;
+      border: 1px solid var(--panel-border);
+      color: var(--muted);
+    }
+    #quiz-skip-btn:hover { border-color: rgba(79,195,247,0.3); color: var(--text); }
+    #quiz-correct-reveal {
+      margin: 10px 18px;
+      padding: 10px 14px;
+      background: rgba(76,175,80,0.08);
+      border: 1px solid rgba(76,175,80,0.2);
+      border-radius: 10px;
+      font-size: 12px; color: #a5d6a7;
+      display: none;
+    }
+    #quiz-scoreboard {
+      margin: 14px 18px; padding: 12px 16px;
+      background: rgba(255,208,96,0.06);
+      border: 1px solid rgba(255,208,96,0.18);
+      border-radius: 12px;
+    }
+    #quiz-scoreboard p { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+    #quiz-total { font-size: 28px; font-weight: 700; color: var(--gold); line-height: 1; }
+    #quiz-total span { font-size: 13px; color: var(--muted); font-weight: 400; }
+
+    /* ── LEADERBOARD ── */
+    #lboard-wrap { padding: 14px 18px; }
+    .lboard-section-title {
+      font-size: 10px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 1.2px; padding: 8px 0 10px;
+      display: flex; align-items: center; gap: 7px;
+    }
+    .lboard-section-title.pos { color: #81c784; }
+    .lboard-section-title.neg { color: #ef9a9a; margin-top: 18px; }
+    .lboard-divider {
+      height: 1px; background: var(--panel-border); margin: 4px 0 14px;
+    }
+    .lboard-row {
+      display: flex; align-items: flex-start; gap: 10px;
+      margin-bottom: 12px;
+    }
+    .lboard-rank {
+      font-size: 11px; font-weight: 700; color: var(--muted);
+      width: 18px; flex-shrink: 0; padding-top: 2px; text-align: center;
+    }
+    .lboard-rank.gold-r   { color: #ffd700; }
+    .lboard-rank.silver-r { color: #c0c0c0; }
+    .lboard-rank.bronze-r { color: #cd7f32; }
+    .lboard-flag { font-size: 20px; flex-shrink: 0; }
+    .lboard-info { flex: 1; min-width: 0; }
+    .lboard-name { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+    .lboard-tag {
+      font-size: 10px; color: var(--muted);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .lboard-bar-wrap {
+      margin-top: 5px;
+      height: 4px; background: rgba(255,255,255,0.06);
+      border-radius: 4px; overflow: hidden;
+    }
+    .lboard-bar {
+      height: 100%; border-radius: 4px;
+      transition: width .8s cubic-bezier(.16,1,.3,1);
+    }
+    .lboard-bar.pos { background: linear-gradient(90deg, #43a047, #81c784); }
+    .lboard-bar.neg { background: linear-gradient(90deg, #c62828, #ef9a9a); }
+
+    /* ── Fun Fact ── */
+    #fact-wrap {
+      padding: 10px 24px 4px;
+      border-bottom: 1px solid var(--panel-border);
+      flex-shrink: 0;
+    }
+    #fact-btn {
+      width: 100%; padding: 10px 16px;
+      background: linear-gradient(135deg, rgba(255,208,96,0.10) 0%, rgba(255,208,96,0.04) 100%);
+      border: 1px solid rgba(255,208,96,0.30);
+      border-radius: 10px;
+      color: var(--gold);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 13px; font-weight: 600;
+      cursor: pointer; letter-spacing: 0.3px;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      transition: all .22s;
+    }
+    #fact-btn:hover {
+      background: linear-gradient(135deg, rgba(255,208,96,0.20) 0%, rgba(255,208,96,0.08) 100%);
+      border-color: rgba(255,208,96,0.65);
+      box-shadow: 0 0 18px rgba(255,208,96,0.20);
+      transform: translateY(-1px);
+    }
+    #fact-btn:active { transform: translateY(0); }
+    #fact-btn .dice {
+      font-size: 16px;
+      display: inline-block;
+      transition: transform 0.4s cubic-bezier(0.34,1.56,0.64,1);
+    }
+    #fact-btn:hover .dice { transform: rotate(180deg) scale(1.2); }
+
+    #fact-card {
+      margin-top: 10px; margin-bottom: 6px;
+      background: linear-gradient(135deg, rgba(255,208,96,0.07) 0%, rgba(255,165,0,0.04) 100%);
+      border: 1px solid rgba(255,208,96,0.22);
+      border-radius: 12px; padding: 14px 16px;
+      display: none;
+      animation: factIn 0.35s cubic-bezier(0.34,1.56,0.64,1) forwards;
+    }
+    #fact-card.visible { display: block; }
+    @keyframes factIn {
+      from { opacity: 0; transform: translateY(-8px) scale(0.97); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    #fact-label {
+      font-size: 9px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 1.2px; color: var(--gold);
+      display: flex; align-items: center; gap: 5px;
+      margin-bottom: 7px;
+    }
+    #fact-label::before {
+      content: '✦'; font-size: 8px;
+    }
+    #fact-text {
+      font-size: 13px; line-height: 1.7;
+      color: var(--text);
+    }
+    #fact-counter {
+      margin-top: 8px; font-size: 10px; color: var(--muted);
+      text-align: right;
+    }
+
+    /* ── Audio Toggle ── */
+    #audio-toggle {
+      pointer-events: auto;
+      margin-top: 10px;
+      padding: 6px 14px;
+      background: rgba(5, 14, 32, 0.85);
+      border: 1px solid var(--panel-border);
+      border-radius: 20px;
+      color: var(--cyan);
+      font-size: 11px;
+      font-weight: 600;
+      font-family: 'Space Grotesk', sans-serif;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+    #audio-toggle:hover {
+      background: rgba(79, 195, 247, 0.15);
+      border-color: var(--cyan);
+      box-shadow: 0 0 12px var(--cglow);
+    }
+    #quiz-start-btn:hover {
+      background: linear-gradient(135deg, rgba(79, 195, 247, 0.35) 0%, rgba(79, 195, 247, 0.12) 100%) !important;
+      box-shadow: 0 0 16px var(--cglow) !important;
+      transform: translateY(-1px);
+    }
+    #quiz-stop-btn:hover {
+      background: rgba(244, 67, 54, 0.22) !important;
+      box-shadow: 0 0 12px rgba(244, 67, 54, 0.25) !important;
+      border-color: rgba(244, 67, 54, 0.6) !important;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="stars"></canvas>
+<div id="globeViz"></div>
+
+<div id="hdr">
+  <h1>🌍 World Events Globe</h1>
+  <p>Spin the Earth · Click any country · Explore its history</p>
+  <button id="audio-toggle" title="Toggle Sound">🔇 Sound Off</button>
+</div>
+
+<div id="hint">🖱 Drag to rotate &nbsp;·&nbsp; Scroll to zoom &nbsp;·&nbsp; Click a country</div>
+
+<div id="search-wrap">
+  <div id="search-results"></div>
+  <input id="search-input" type="text" placeholder="🔍  Search a country…" autocomplete="off" spellcheck="false" />
+</div>
+
+<div id="panel">
+  <div id="ph">
+    <div id="pf"></div>
+    <div id="pn"></div>
+    <div id="ps"></div>
+    <button id="cbtn" title="Close">✕</button>
+  </div>
+  <div id="pstats">
+    <div class="st"><div class="stv" id="se">—</div><div class="stl">Key Events</div></div>
+    <div class="st"><div class="stv" id="ss">—</div><div class="stl">Time Span</div></div>
+    <div class="st"><div class="stv" id="sr2">—</div><div class="stl">Earliest Record</div></div>
+  </div>
+  <div id="fact-wrap">
+    <button id="fact-btn"><span class="dice">🎲</span> Fun Fact</button>
+    <div id="fact-card">
+      <div id="fact-label">Did you know?</div>
+      <div id="fact-text"></div>
+      <div id="fact-counter"></div>
+    </div>
+  </div>
+  <div id="tscroll"><div id="tbody"></div></div>
+</div>
+
+<!-- LEFT PANEL -->
+<div id="lpanel">
+  <div id="ltabs">
+    <div class="ltab active" data-pane="quiz">🔍 Quiz</div>
+    <div class="ltab" data-pane="lboard">🏆 Leaderboard</div>
+  </div>
+
+  <!-- QUIZ PANE -->
+  <div class="lpane active" id="pane-quiz">
+    <!-- Start Screen -->
+    <div id="quiz-start-screen" style="display:flex; flex-direction:column; align-items:center; justify-content:center; flex:1; padding:24px; text-align:center; height:100%">
+      <div style="font-size:44px; margin-bottom:12px">🧩</div>
+      <h3 style="font-size:18px; font-weight:700; margin-bottom:8px; color:var(--cyan)">Globe History Quiz</h3>
+      <p style="font-size:12px; color:var(--muted); line-height:1.6; margin-bottom:20px;">
+        Test your knowledge! Read the clue, spin the 3D earth, and click the correct country to score points.
+      </p>
+      <button id="quiz-start-btn" style="
+        padding: 10px 24px;
+        background: linear-gradient(135deg, rgba(79,195,247,0.2) 0%, rgba(79,195,247,0.06) 100%);
+        border: 1px solid var(--cyan);
+        border-radius: 20px;
+        color: var(--cyan);
+        font-family: 'Space Grotesk', sans-serif;
+        font-size: 13px; font-weight: 700;
+        cursor: pointer; transition: all 0.2s;
+      ">▶ Start Quiz</button>
+    </div>
+
+    <!-- Game Screen (Hidden initially) -->
+    <div id="quiz-game-screen" style="display:none; flex-direction:column; flex:1; height:100%">
+      <div id="quiz-status">
+        <div id="quiz-score">Score: <span id="qs-correct">0</span> / <span id="qs-total">0</span></div>
+        <div id="quiz-streak">🔥 <span id="qs-streak">0</span> streak</div>
+      </div>
+      <div id="quiz-clue-wrap">
+        <div id="quiz-badge">🌍 Find This Country</div>
+        <div id="quiz-clue-text">Loading clue…</div>
+        <div id="quiz-hint"></div>
+      </div>
+      <div id="quiz-attempts"></div>
+      <div id="quiz-feedback"></div>
+      <div id="quiz-correct-reveal"></div>
+      <button id="quiz-next-btn">▶ Next Clue</button>
+      <div style="display:flex; gap:10px; margin: 12px 18px 0; flex-shrink: 0;">
+        <button id="quiz-skip-btn" style="flex:1; margin:0;">Skip →</button>
+        <button id="quiz-stop-btn" style="
+          flex:1; margin:0;
+          padding: 9px 16px;
+          border-radius: 9px;
+          background: rgba(244, 67, 54, 0.12);
+          border: 1px solid rgba(244, 67, 54, 0.35);
+          color: #ef9a9a;
+          font-family: 'Space Grotesk', sans-serif;
+          font-size: 13px; font-weight: 600;
+          cursor: pointer; transition: all 0.2s;
+        ">Stop Quiz</button>
+      </div>
+      <div id="quiz-scoreboard">
+        <p>Total score</p>
+        <div id="quiz-total">0 <span>pts</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LEADERBOARD PANE -->
+  <div class="lpane" id="pane-lboard">
+    <div id="lboard-wrap">
+      <div class="lboard-section-title pos">✦ Positive Milestones</div>
+      <div class="lboard-divider"></div>
+      <div id="lboard-pos"></div>
+      <div class="lboard-section-title neg">✦ Dark Chapters</div>
+      <div class="lboard-divider"></div>
+      <div id="lboard-neg"></div>
+    </div>
+  </div>
+</div>
+<button id="ltoggle">▶</button>
+
+<div id="loading"><div class="lring"></div><p>Loading the globe…</p></div>
+
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/globe.gl"></script>
+<script>
+// ═══════════════════════════════════════════════════════════
+//  EVENTS DATABASE
+// ═══════════════════════════════════════════════════════════
+const DB = {
+  "United States of America":{flag:"🇺🇸",sub:"North America · Independent 1776",events:[
+    {yr:"1607",t:"Jamestown Founded",d:"England's first permanent settlement in Virginia begins European colonisation of North America."},
+    {yr:"1776",t:"Declaration of Independence",d:"The thirteen colonies break from Britain, establishing the United States of America."},
+    {yr:"1787",t:"Constitution Ratified",d:"The world's oldest written national constitution is adopted, establishing a federal republic."},
+    {yr:"1803",t:"Louisiana Purchase",d:"The US doubles in size buying 828,000 sq mi from France for $15 million."},
+    {yr:"1861–1865",t:"American Civil War",d:"Over 620,000 soldiers die; the Union defeats the Confederacy and slavery is abolished."},
+    {yr:"1869",t:"Transcontinental Railroad",d:"The first coast-to-coast railroad is completed, transforming commerce and migration."},
+    {yr:"1920",t:"Women's Suffrage",d:"The 19th Amendment grants women the right to vote after decades of activism."},
+    {yr:"1929",t:"The Great Depression",d:"The Wall Street Crash triggers the worst economic crisis in modern history."},
+    {yr:"1945",t:"End of World War II",d:"The US drops atomic bombs on Hiroshima and Nagasaki; Japan surrenders."},
+    {yr:"1969",t:"Moon Landing — Apollo 11",d:"Neil Armstrong and Buzz Aldrin become the first humans to walk on the Moon."},
+    {yr:"2001",t:"September 11 Attacks",d:"Al-Qaeda kills 2,977 people in coordinated strikes, launching the War on Terror."},
+  ]},
+  "United Kingdom":{flag:"🇬🇧",sub:"Western Europe · United 1707",events:[
+    {yr:"1066",t:"Norman Conquest",d:"William the Conqueror defeats King Harold at Hastings, reshaping English culture and governance."},
+    {yr:"1215",t:"Magna Carta Signed",d:"King John seals the Great Charter, laying the foundation for constitutional law."},
+    {yr:"1348",t:"The Black Death",d:"Bubonic plague kills a third of England's population, transforming society and the economy."},
+    {yr:"1588",t:"Spanish Armada Defeated",d:"England repels the Spanish Armada, cementing its status as a naval power."},
+    {yr:"1642–1651",t:"English Civil War",d:"Parliamentarians and Royalists clash; King Charles I is executed."},
+    {yr:"1707",t:"Act of Union — Great Britain",d:"England and Scotland unite to form the Kingdom of Great Britain."},
+    {yr:"1832",t:"Great Reform Act",d:"Major electoral reforms begin the long transition to full parliamentary democracy."},
+    {yr:"1940",t:"Battle of Britain",d:"The RAF defeats the Luftwaffe, preventing a Nazi invasion of Britain."},
+    {yr:"1948",t:"NHS Founded",d:"The National Health Service is established, providing free healthcare to all."},
+    {yr:"1969",t:"Concorde's First Flight",d:"The Anglo-French supersonic airliner takes flight."},
+  ]},
+  "France":{flag:"🇫🇷",sub:"Western Europe · Republic since 1792",events:[
+    {yr:"843",t:"Treaty of Verdun",d:"The Carolingian Empire splits, creating the kingdoms that become France and Germany."},
+    {yr:"1337–1453",t:"Hundred Years' War",d:"France and England clash over the French crown; Joan of Arc rallies France to victory."},
+    {yr:"1643–1715",t:"Reign of Louis XIV",d:"The Sun King builds Versailles and makes France Europe's dominant power for 72 years."},
+    {yr:"1789",t:"French Revolution",d:"The people overthrow the monarchy; liberty, equality and fraternity are proclaimed."},
+    {yr:"1804",t:"Napoleon Crowned Emperor",d:"Napoleon Bonaparte becomes Emperor, reshaping the laws and borders of Europe."},
+    {yr:"1815",t:"Battle of Waterloo",d:"Napoleon's final defeat ends the Napoleonic Wars and reshapes Europe."},
+    {yr:"1940",t:"Fall of France",d:"Germany occupies France in six weeks; the Résistance fights on."},
+    {yr:"1944",t:"D-Day Liberation",d:"Allied forces land in Normandy on 6 June, liberating France."},
+    {yr:"1958",t:"Fifth Republic Founded",d:"Charles de Gaulle establishes France's current constitutional republic."},
+    {yr:"1994",t:"Channel Tunnel Opens",d:"The 50 km undersea rail link between France and England opens."},
+  ]},
+  "Germany":{flag:"🇩🇪",sub:"Central Europe · Unified 1871",events:[
+    {yr:"9 AD",t:"Battle of Teutoburg Forest",d:"Germanic tribes annihilate three Roman legions, halting Rome's eastward expansion."},
+    {yr:"800",t:"Charlemagne Crowned",d:"King of the Franks is crowned Holy Roman Emperor, uniting much of Western Europe."},
+    {yr:"1517",t:"Protestant Reformation",d:"Martin Luther nails his 95 Theses in Wittenberg, igniting the Reformation."},
+    {yr:"1618–1648",t:"Thirty Years' War",d:"Europe's most destructive conflict; the Peace of Westphalia creates the modern state system."},
+    {yr:"1871",t:"German Unification",d:"Bismarck unifies 39 German states under Prussian leadership into the German Empire."},
+    {yr:"1914–1918",t:"World War I",d:"Germany leads the Central Powers; the humiliating Versailles Treaty follows."},
+    {yr:"1933",t:"Hitler Becomes Chancellor",d:"The Nazi Party seizes power, beginning 12 years of totalitarian rule."},
+    {yr:"1939–1945",t:"World War II & Holocaust",d:"Germany starts WWII and murders six million Jews in the Holocaust."},
+    {yr:"1989",t:"Berlin Wall Falls",d:"Crowds tear down the Wall on 9 November, reuniting Germany."},
+  ]},
+  "Russia":{flag:"🇷🇺",sub:"Eurasia · Federation since 1991",events:[
+    {yr:"862",t:"Rurik Founds Novgorod",d:"The Varangian chieftain Rurik establishes the Rurikid dynasty, the first Russian state."},
+    {yr:"988",t:"Baptism of Rus'",d:"Prince Vladimir I adopts Orthodox Christianity, shaping Russian culture for a millennium."},
+    {yr:"1237–1242",t:"Mongol Invasion",d:"The Golden Horde devastates Kievan Rus', reshaping its politics for centuries."},
+    {yr:"1547",t:"Ivan the Terrible — First Tsar",d:"Ivan IV crowns himself the first Tsar of all Russia, beginning autocratic rule."},
+    {yr:"1703",t:"St. Petersburg Founded",d:"Peter the Great founds a new capital on the Baltic, opening Russia to European ideas."},
+    {yr:"1812",t:"Napoleon's Invasion",d:"France's Grand Armée is destroyed by Russian resistance and the brutal winter."},
+    {yr:"1917",t:"Russian Revolution",d:"The Bolsheviks overthrow the Tsar, establishing the world's first communist state."},
+    {yr:"1941–1945",t:"Great Patriotic War",d:"The Soviet Union suffers ~27 million deaths but defeats Nazi Germany."},
+    {yr:"1957",t:"Sputnik Launched",d:"The USSR launches Earth's first artificial satellite, beginning the Space Age."},
+    {yr:"1991",t:"Soviet Union Dissolves",d:"The USSR breaks into 15 independent states; Russia emerges as the successor."},
+  ]},
+  "China":{flag:"🇨🇳",sub:"East Asia · PRC Founded 1949",events:[
+    {yr:"2100 BC",t:"Xia Dynasty — China's First",d:"The legendary first dynasty establishes the foundation of Chinese civilisation."},
+    {yr:"221 BC",t:"Qin Shi Huang Unifies China",d:"China's first emperor conquers all rival states, standardising writing and currency."},
+    {yr:"206 BC",t:"Han Dynasty",d:"Four centuries of Han rule define Chinese identity; the Silk Road links China to the West."},
+    {yr:"618",t:"Tang Dynasty — Golden Age",d:"China's most cosmopolitan era sees explosive growth in art, poetry and trade."},
+    {yr:"1271",t:"Kublai Khan — Yuan Dynasty",d:"Mongol ruler unites all of China under foreign rule for the first time."},
+    {yr:"1839–1842",t:"First Opium War",d:"British forces defeat China; the Treaty of Nanking begins a 'century of humiliation'."},
+    {yr:"1912",t:"Republic of China Proclaimed",d:"The last emperor abdicates; Sun Yat-sen founds the Republic."},
+    {yr:"1937–1945",t:"Second Sino-Japanese War",d:"Japan invades, killing an estimated 15–20 million Chinese people."},
+    {yr:"1949",t:"People's Republic Founded",d:"Mao Zedong proclaims the PRC on 1 October after the Communist civil war victory."},
+    {yr:"1978",t:"Deng Xiaoping's Reforms",d:"Economic opening transforms China into the world's second-largest economy."},
+  ]},
+  "Japan":{flag:"🇯🇵",sub:"East Asia · Island Nation",events:[
+    {yr:"710",t:"Nara Period — First Capital",d:"Japan's first permanent capital is established at Nara; Buddhism shapes Japanese civilisation."},
+    {yr:"1185",t:"Kamakura Shogunate",d:"Minamoto no Yoritomo establishes the first shogunate, beginning 700 years of military rule."},
+    {yr:"1274 & 1281",t:"Mongol Invasions Repelled",d:"Two massive Mongol fleets are destroyed by 'divine winds' (kamikaze)."},
+    {yr:"1600",t:"Battle of Sekigahara",d:"Tokugawa Ieyasu unifies Japan and begins 265 years of Tokugawa peace."},
+    {yr:"1853",t:"Commodore Perry Opens Japan",d:"US warships force Japan to end two centuries of isolation."},
+    {yr:"1868",t:"Meiji Restoration",d:"Emperor Meiji is restored; Japan rapidly modernises and industrialises."},
+    {yr:"1905",t:"Russo-Japanese War Victory",d:"Japan shocks the world defeating Russia — first Asian nation to beat a European power."},
+    {yr:"1941–1945",t:"World War II in the Pacific",d:"Japan's war ends with atomic bombs on Hiroshima and Nagasaki; Japan surrenders."},
+    {yr:"1964",t:"Tokyo Olympics",d:"Japan hosts the Summer Olympics, showcasing its spectacular post-war recovery."},
+  ]},
+  "India":{flag:"🇮🇳",sub:"South Asia · Independent 1947",events:[
+    {yr:"2600 BC",t:"Indus Valley Civilisation",d:"Mohenjo-daro and Harappa host one of history's earliest urban societies."},
+    {yr:"272 BC",t:"Emperor Ashoka",d:"The Mauryan ruler converts to Buddhism and spreads its teachings across Asia."},
+    {yr:"320 AD",t:"Gupta Empire — Golden Age",d:"India's 'Golden Age' of science: zero and the decimal system are developed."},
+    {yr:"1526",t:"Mughal Empire Founded",d:"Babur defeats the Delhi Sultanate, founding an empire covering most of South Asia."},
+    {yr:"1857",t:"Indian Rebellion",d:"The First War of Independence against British rule is crushed; the Crown takes control."},
+    {yr:"1919",t:"Jallianwala Bagh Massacre",d:"British troops kill hundreds of unarmed civilians, galvanising the independence movement."},
+    {yr:"1930",t:"Gandhi's Salt March",d:"Gandhi leads a 240-mile march to defy British salt laws, inspiring mass civil disobedience."},
+    {yr:"1947",t:"Independence & Partition",d:"India gains independence; Partition creates Pakistan and triggers massive communal violence."},
+    {yr:"1991",t:"Economic Liberalisation",d:"India opens its economy, beginning decades of rapid growth lifting hundreds of millions from poverty."},
+  ]},
+  "Egypt":{flag:"🇪🇬",sub:"North Africa · Civilisation since 3100 BC",events:[
+    {yr:"3100 BC",t:"Unification of Upper & Lower Egypt",d:"Pharaoh Narmer unites the two kingdoms, founding one of history's longest civilisations."},
+    {yr:"2560 BC",t:"Great Pyramid of Giza Built",d:"Pharaoh Khufu completes the Great Pyramid — tallest man-made structure for 3,800 years."},
+    {yr:"1279–1213 BC",t:"Reign of Ramesses II",d:"Egypt's most celebrated pharaoh builds monumental temples at Karnak and Abu Subel."},
+    {yr:"332 BC",t:"Alexander the Great Conquers Egypt",d:"Alexander founds Alexandria, which grows into the world's greatest ancient city."},
+    {yr:"30 BC",t:"Roman Conquest",d:"Cleopatra VII, the last pharaoh, dies; Egypt becomes a Roman province."},
+    {yr:"641 AD",t:"Arab Conquest & Islamisation",d:"Arab armies conquer Egypt, beginning its transformation into an Arabic-speaking Islamic society."},
+    {yr:"1869",t:"Suez Canal Opens",d:"The canal connecting the Mediterranean and Red Seas makes Egypt a vital trade hub."},
+    {yr:"1952",t:"Egyptian Revolution",d:"A military coup ends the monarchy; Nasser rises and nationalises the Suez Canal."},
+    {yr:"1978",t:"Camp David Accords",d:"Egypt signs peace with Israel — the first Arab country to do so."},
+    {yr:"2011",t:"Arab Spring",d:"Mass protests in Tahrir Square force President Mubarak to resign after 30 years."},
+  ]},
+  "Brazil":{flag:"🇧🇷",sub:"South America · Independent 1822",events:[
+    {yr:"1500",t:"Portuguese Discovery",d:"Pedro Álvares Cabral lands on the coast and claims the land for Portugal."},
+    {yr:"1808",t:"Portuguese Court Flees to Brazil",d:"Napoleon's invasion forces the royal family to relocate to Rio de Janeiro."},
+    {yr:"1822",t:"Independence Day",d:"Prince Pedro I declares independence on 7 September."},
+    {yr:"1888",t:"Abolition of Slavery",d:"Brazil is the last Western Hemisphere country to abolish slavery, freeing ~700,000 people."},
+    {yr:"1889",t:"Republic Proclaimed",d:"A military coup overthrows the Emperor and establishes the republic."},
+    {yr:"1960",t:"Brasília Founded",d:"The new purpose-built capital is inaugurated, a symbol of national ambition."},
+    {yr:"1964–1985",t:"Military Dictatorship",d:"A military regime rules for 21 years, suppressing political opposition."},
+    {yr:"2014–2016",t:"World Cup & Olympics",d:"Brazil hosts the FIFA World Cup (2014) and Summer Olympics (2016)."},
+  ]},
+  "Italy":{flag:"🇮🇹",sub:"Southern Europe · Unified 1861",events:[
+    {yr:"753 BC",t:"Legendary Founding of Rome",d:"Romulus founds Rome on the Palatine Hill on 21 April."},
+    {yr:"264–146 BC",t:"Punic Wars against Carthage",d:"Rome defeats the Carthaginian Empire, becoming master of the Mediterranean."},
+    {yr:"44 BC",t:"Julius Caesar Assassinated",d:"Caesar is stabbed 23 times in the Senate on the Ides of March."},
+    {yr:"27 BC",t:"Roman Empire Begins",d:"Augustus becomes the first Roman Emperor, beginning centuries of Imperial rule."},
+    {yr:"476 AD",t:"Fall of Western Roman Empire",d:"The last Western Emperor is deposed, ending ancient Rome."},
+    {yr:"~1300–1600",t:"The Renaissance",d:"Italy becomes the birthplace of the Renaissance — transforming European art and science."},
+    {yr:"1861",t:"Italian Unification",d:"The Kingdom of Italy is proclaimed under Victor Emmanuel II."},
+    {yr:"1922",t:"Mussolini Takes Power",d:"Fascist march on Rome installs Mussolini, beginning a 20-year dictatorship."},
+    {yr:"1957",t:"Treaty of Rome",d:"Italy is a founding signatory of the Treaty that becomes the European Union."},
+  ]},
+  "Greece":{flag:"🇬🇷",sub:"Southern Europe · Modern state 1821",events:[
+    {yr:"776 BC",t:"First Olympic Games",d:"The ancient Olympic Games begin at Olympia, uniting rival Greek city-states."},
+    {yr:"490 BC",t:"Battle of Marathon",d:"Athens defeats the Persians at Marathon; the victory inspires the marathon race legend."},
+    {yr:"480 BC",t:"Battle of Thermopylae",d:"300 Spartans under King Leonidas hold off the Persian army for three days."},
+    {yr:"447 BC",t:"Parthenon Construction Begins",d:"Pericles commissions the Parthenon — the supreme monument of ancient Greece."},
+    {yr:"323 BC",t:"Death of Alexander the Great",d:"Alexander dies aged 32, leaving the largest empire in history stretching to India."},
+    {yr:"146 BC",t:"Roman Conquest",d:"Rome conquers Greece; Greek culture profoundly shapes Roman civilisation."},
+    {yr:"1453",t:"Fall of Constantinople",d:"The Ottoman Empire ends the Byzantine Empire, a millennium of Greek-Byzantine continuity."},
+    {yr:"1821",t:"War of Independence",d:"Greeks rise against Ottoman rule; an independent state is recognised by 1830."},
+    {yr:"2010",t:"European Debt Crisis",d:"Greece's sovereign debt crisis triggers a decade of austerity."},
+  ]},
+  "Spain":{flag:"🇪🇸",sub:"Iberian Peninsula · Kingdom",events:[
+    {yr:"711",t:"Moorish Conquest",d:"Muslim armies cross from North Africa and conquer most of the Iberian Peninsula."},
+    {yr:"1469",t:"Union of Castile & Aragon",d:"Ferdinand and Isabella's marriage creates a unified Spanish monarchy."},
+    {yr:"1492",t:"Columbus Reaches the Americas",d:"Sailing for Spain, Columbus lands in the Bahamas, beginning the colonisation of the Americas."},
+    {yr:"1519–1521",t:"Conquest of Mexico",d:"Hernán Cortés overthrows the Aztec Empire, making Mexico part of the Spanish Empire."},
+    {yr:"1588",t:"Spanish Armada Defeated",d:"England defeats Spain's 'Invincible Armada', marking the start of Spain's decline."},
+    {yr:"1808–1814",t:"Peninsular War",d:"Spain resists Napoleon's occupation; guerrilla warfare gives the world the word 'guerrilla'."},
+    {yr:"1936–1939",t:"Spanish Civil War",d:"Nationalist forces under Franco defeat the Republic after three years of fighting."},
+    {yr:"1978",t:"Spanish Constitution",d:"Spain transitions to democracy with a new constitution after Franco's death."},
+  ]},
+  "Australia":{flag:"🇦🇺",sub:"Oceania · Federation 1901",events:[
+    {yr:"65,000 BC",t:"Aboriginal Arrival",d:"Aboriginal Australians arrive, developing the world's oldest continuous culture."},
+    {yr:"1770",t:"Captain Cook Claims Eastern Coast",d:"James Cook charts the east coast and claims it for Britain as New South Wales."},
+    {yr:"1788",t:"First Fleet Arrives",d:"Eleven British ships arrive at Sydney Cove, founding the colony."},
+    {yr:"1851",t:"Gold Rush",d:"Gold discoveries trigger a massive immigration boom, tripling the population."},
+    {yr:"1901",t:"Federation",d:"The six colonies unite to form the Commonwealth of Australia."},
+    {yr:"1915",t:"Gallipoli — ANZAC Day",d:"Australian and New Zealand troops fight heroically; the campaign defines national identity."},
+    {yr:"1967",t:"Aboriginal Referendum",d:"Over 90% vote to grant Aboriginal people full citizenship rights."},
+    {yr:"2000",t:"Sydney Olympics",d:"Australia hosts the Summer Olympics, widely regarded as among the best ever staged."},
+  ]},
+  "Canada":{flag:"🇨🇦",sub:"North America · Confederation 1867",events:[
+    {yr:"~1000",t:"Viking Settlement",d:"Leif Erikson establishes L'Anse aux Meadows — the first European presence in North America."},
+    {yr:"1759",t:"Battle of the Plains of Abraham",d:"Britain defeats France in Quebec, deciding control of Canada."},
+    {yr:"1867",t:"Confederation",d:"The British North America Act creates the Dominion of Canada."},
+    {yr:"1885",t:"Transcontinental Railway Complete",d:"The railway links British Columbia to the east, uniting the vast country."},
+    {yr:"1917",t:"Battle of Vimy Ridge",d:"Canadian troops capture Vimy Ridge — a defining moment of national identity."},
+    {yr:"1982",t:"Constitution Act",d:"Canada patriates its constitution and enshrines the Charter of Rights and Freedoms."},
+  ]},
+  "Mexico":{flag:"🇲🇽",sub:"North America · Independent 1821",events:[
+    {yr:"1200 BC",t:"Olmec Civilisation",d:"The Olmec — Mesoamerica's 'mother culture' — develop early writing and art."},
+    {yr:"250 AD",t:"Maya Classic Period",d:"Maya cities reach their peak with advanced astronomy, mathematics and writing."},
+    {yr:"1325",t:"Tenochtitlán Founded",d:"The Aztec capital (now Mexico City) is built on a lake island, becoming one of the world's largest cities."},
+    {yr:"1519–1521",t:"Spanish Conquest",d:"Hernán Cortés conquers the Aztec Empire with native allies."},
+    {yr:"1810",t:"War of Independence Begins",d:"Miguel Hidalgo's 'Cry of Dolores' triggers the independence struggle."},
+    {yr:"1821",t:"Independence Achieved",d:"After 11 years of war, Mexico gains independence from Spain."},
+    {yr:"1846–1848",t:"Mexican-American War",d:"Mexico loses half its territory — including California and Texas — to the United States."},
+    {yr:"1910–1920",t:"Mexican Revolution",d:"A decade of revolutionary conflict overthrows the Díaz dictatorship."},
+  ]},
+  "Argentina":{flag:"🇦🇷",sub:"South America · Independent 1816",events:[
+    {yr:"1816",t:"Declaration of Independence",d:"Argentina declares independence from Spain on 9 July at the Congress of Tucumán."},
+    {yr:"1853",t:"Constitution Adopted",d:"A federal constitution attracts massive European immigration."},
+    {yr:"1945",t:"Juan Perón Rises to Power",d:"Peronism becomes the dominant force in Argentine politics for generations."},
+    {yr:"1976–1983",t:"Military Dictatorship",d:"A brutal junta 'disappears' an estimated 30,000 people during the 'Dirty War'."},
+    {yr:"1982",t:"Falklands War",d:"Argentina invades the Falkland Islands; Britain retakes them after 74 days."},
+    {yr:"2001",t:"Economic Collapse",d:"Argentina defaults on $100 billion in debt; the peso collapses."},
+    {yr:"2022",t:"FIFA World Cup Champions",d:"Argentina wins the World Cup in Qatar under Lionel Messi's captaincy."},
+  ]},
+  "South Africa":{flag:"🇿🇦",sub:"Southern Africa · Republic 1961",events:[
+    {yr:"1488",t:"Bartolomeu Dias Rounds the Cape",d:"Portuguese explorer rounds the Cape of Good Hope, opening the sea route to Asia."},
+    {yr:"1867",t:"Diamonds Discovered",d:"Diamond discoveries trigger British imperial expansion."},
+    {yr:"1899–1902",t:"Anglo-Boer War",d:"Britain fights Dutch-descended Boers for control; concentration camps kill thousands."},
+    {yr:"1948",t:"Apartheid System Begins",d:"The National Party codifies racial segregation into law."},
+    {yr:"1964",t:"Nelson Mandela Imprisoned",d:"Anti-apartheid leader Mandela is sentenced to life imprisonment on Robben Island."},
+    {yr:"1990",t:"Mandela Released",d:"Mandela is freed after 27 years; apartheid laws are repealed."},
+    {yr:"1994",t:"First Democratic Elections",d:"Nelson Mandela becomes South Africa's first black president."},
+    {yr:"2010",t:"FIFA World Cup Host",d:"South Africa becomes the first African nation to host the FIFA World Cup."},
+  ]},
+  "Nigeria":{flag:"🇳🇬",sub:"West Africa · Independent 1960",events:[
+    {yr:"500 BC",t:"Nok Culture",d:"The Nok people produce the earliest known sub-Saharan African terracotta sculpture."},
+    {yr:"1804",t:"Sokoto Caliphate Founded",d:"Usman dan Fodio establishes the Sokoto Caliphate, the largest state in Africa at the time."},
+    {yr:"1914",t:"Amalgamation of Nigeria",d:"Lord Lugard merges the Northern and Southern Protectorates to create modern Nigeria."},
+    {yr:"1960",t:"Independence",d:"Nigeria gains independence from Britain on 1 October."},
+    {yr:"1967–1970",t:"Biafran Civil War",d:"A devastating civil war follows Biafra's attempted secession; over one million die."},
+    {yr:"1999",t:"Return to Democracy",d:"Nigeria returns to civilian rule after decades of military dictatorship."},
+  ]},
+  "Ethiopia":{flag:"🇪🇹",sub:"East Africa · Ancient Empire",events:[
+    {yr:"4th century AD",t:"Christianity Adopted",d:"Aksum becomes one of the first states to adopt Christianity as an official religion."},
+    {yr:"1270",t:"Solomonic Dynasty Restored",d:"Yekuno Amlak re-establishes the Solomonic dynasty, ruling Ethiopia until 1974."},
+    {yr:"1896",t:"Battle of Adwa",d:"Ethiopia defeats the Italian army — the first decisive African victory over a European colonial power."},
+    {yr:"1930",t:"Haile Selassie Crowned",d:"Emperor Haile Selassie I is crowned; his reign inspires the Rastafari movement."},
+    {yr:"1935–1936",t:"Italian Invasion",d:"Mussolini's forces use chemical weapons to occupy Ethiopia."},
+    {yr:"1974",t:"Derg Overthrows the Emperor",d:"A Marxist military junta ousts Haile Selassie, beginning a brutal communist era."},
+    {yr:"1984",t:"Famine Crisis",d:"A catastrophic famine kills ~1 million; Live Aid raises global awareness."},
+  ]},
+  "Turkey":{flag:"🇹🇷",sub:"Eurasia · Republic 1923",events:[
+    {yr:"7500 BC",t:"Çatalhöyük",d:"One of the world's earliest urban settlements flourishes in central Anatolia."},
+    {yr:"330 AD",t:"Constantinople — New Rome",d:"Emperor Constantine moves the Roman capital to Byzantium, renaming it Constantinople."},
+    {yr:"1071",t:"Battle of Manzikert",d:"Seljuk Turks defeat the Byzantines, opening Anatolia to Turkish settlement."},
+    {yr:"1299",t:"Ottoman Empire Founded",d:"Osman I founds the Ottoman dynasty that will rule three continents for over 600 years."},
+    {yr:"1453",t:"Conquest of Constantinople",d:"Sultan Mehmed II captures Constantinople, ending the Byzantine Empire."},
+    {yr:"1914–1918",t:"World War I & Armenian Genocide",d:"The mass killing of Armenians claims up to 1.5 million lives."},
+    {yr:"1923",t:"Republic of Turkey Founded",d:"Mustafa Kemal Atatürk proclaims the secular Republic and launches modernisation reforms."},
+  ]},
+  "Iran":{flag:"🇮🇷",sub:"Middle East · Islamic Republic 1979",events:[
+    {yr:"550 BC",t:"Achaemenid Empire Founded",d:"Cyrus the Great founds the first Persian Empire, the largest the world had seen."},
+    {yr:"480 BC",t:"Xerxes Invades Greece",d:"Persia's massive invasion is repelled at Salamis, ending Persian expansion westward."},
+    {yr:"651 AD",t:"Arab Conquest & Islamisation",d:"Arab armies defeat the Sasanians; Islam replaces Zoroastrianism."},
+    {yr:"1501",t:"Safavid Dynasty — Shia Islam",d:"Shah Ismail I makes Twelver Shia Islam Iran's state religion."},
+    {yr:"1953",t:"CIA-backed Coup",d:"The democratically elected PM Mossadegh is overthrown, restoring the Shah's power."},
+    {yr:"1979",t:"Islamic Revolution",d:"Ayatollah Khomeini's revolution overthrows the Shah; Iran becomes an Islamic Republic."},
+    {yr:"1980–1988",t:"Iran-Iraq War",d:"Eight years of brutal war kills up to one million people."},
+  ]},
+  "Israel":{flag:"🇮🇱",sub:"Middle East · State founded 1948",events:[
+    {yr:"1000 BC",t:"United Kingdom of Israel",d:"King David unites the Israelite tribes and establishes Jerusalem as his capital."},
+    {yr:"586 BC",t:"Babylonian Exile",d:"Nebuchadnezzar destroys Solomon's Temple and exiles the Jewish people."},
+    {yr:"70 AD",t:"Roman Destruction of Jerusalem",d:"Rome destroys the Second Temple, scattering the Jewish people for 1,900 years."},
+    {yr:"1897",t:"First Zionist Congress",d:"Theodor Herzl launches the movement to create a Jewish homeland."},
+    {yr:"1948",t:"State of Israel Proclaimed",d:"David Ben-Gurion declares independence on 14 May; Arab armies immediately invade."},
+    {yr:"1967",t:"Six-Day War",d:"Israel defeats Egypt, Jordan and Syria in six days, capturing key territories."},
+    {yr:"1978",t:"Camp David Peace with Egypt",d:"Israel and Egypt sign a historic peace treaty brokered by President Carter."},
+  ]},
+  "Saudi Arabia":{flag:"🇸🇦",sub:"Arabian Peninsula · Kingdom 1932",events:[
+    {yr:"570 AD",t:"Birth of Prophet Muhammad",d:"Muhammad ibn Abdullah is born in Mecca — the founder of Islam."},
+    {yr:"622",t:"Hijra — Islamic Calendar Begins",d:"Muhammad's migration from Mecca to Medina marks the start of the Islamic era."},
+    {yr:"630",t:"Conquest of Mecca",d:"Muhammad leads Muslim forces to capture Islam's holiest city."},
+    {yr:"1744",t:"Al-Saud & Wahhabi Alliance",d:"An alliance between the Al-Saud family and the Wahhabi movement shapes Saudi Arabia to this day."},
+    {yr:"1932",t:"Kingdom of Saudi Arabia Founded",d:"Ibn Saud unifies the Arabian Peninsula into the Kingdom of Saudi Arabia."},
+    {yr:"1938",t:"Oil Discovered",d:"Vast oil reserves transform the kingdom's destiny and the global energy market."},
+    {yr:"1973",t:"OPEC Oil Embargo",d:"Saudi Arabia leads an embargo causing a global energy crisis."},
+    {yr:"2016",t:"Vision 2030 Announced",d:"Crown Prince Mohammed bin Salman launches reforms to diversify the economy beyond oil."},
+  ]},
+  "Pakistan":{flag:"🇵🇰",sub:"South Asia · Independent 1947",events:[
+    {yr:"2500 BC",t:"Indus Valley Civilisation",d:"Mohenjo-daro — on Pakistani soil — hosts one of the ancient world's great civilisations."},
+    {yr:"711 AD",t:"Arab Conquest of Sindh",d:"Muhammad bin Qasim conquers Sindh, beginning the Islamisation of the subcontinent."},
+    {yr:"1947",t:"Partition & Independence",d:"Pakistan is created as a homeland for South Asian Muslims on 14 August."},
+    {yr:"1965",t:"Indo-Pakistani War",d:"A 17-day war over Kashmir ends in a stalemate."},
+    {yr:"1971",t:"Bangladesh Liberation War",d:"East Pakistan fights for independence; Bangladesh is born after India intervenes."},
+    {yr:"1998",t:"Nuclear Tests",d:"Pakistan conducts five nuclear tests, becoming a declared nuclear-weapons state."},
+  ]},
+  "Indonesia":{flag:"🇮🇩",sub:"Southeast Asia · Independent 1945",events:[
+    {yr:"800 AD",t:"Borobudur Temple Built",d:"The world's largest Buddhist temple is constructed in Java."},
+    {yr:"1602",t:"Dutch East India Company — VOC",d:"The VOC establishes control over the spice trade, beginning 350 years of Dutch colonial rule."},
+    {yr:"1945",t:"Independence Declared",d:"Sukarno and Hatta declare independence on 17 August — two days after Japan's surrender."},
+    {yr:"1965",t:"Suharto Coup",d:"Suharto seizes power; hundreds of thousands are killed in anti-communist purges."},
+    {yr:"1998",t:"Reformasi — Suharto Resigns",d:"Mass protests force Suharto to resign after 32 years, beginning Indonesia's democratic transition."},
+    {yr:"2004",t:"Indian Ocean Tsunami",d:"A magnitude 9.1 earthquake triggers a tsunami killing over 170,000 in Aceh province alone."},
+  ]},
+  "Vietnam":{flag:"🇻🇳",sub:"Southeast Asia · Unified 1975",events:[
+    {yr:"111 BC",t:"Chinese Domination Begins",d:"Han China conquers Nam Việt; China rules Vietnam for over 1,000 years."},
+    {yr:"939 AD",t:"Independence from China",d:"Ngô Quyền defeats China at Bạch Đằng River, ending 1,000 years of Chinese rule."},
+    {yr:"1428",t:"Lê Dynasty — Liberation",d:"Lê Lợi expels the Ming Chinese after a 10-year resistance war."},
+    {yr:"1858",t:"French Colonisation Begins",d:"France attacks Da Nang, beginning the colonisation of Vietnam."},
+    {yr:"1945",t:"Hồ Chí Minh Declares Independence",d:"Hồ Chí Minh proclaims the Democratic Republic of Vietnam on 2 September."},
+    {yr:"1954",t:"Battle of Điện Biên Phủ",d:"Việt Minh defeat France, ending French Indochina and partitioning Vietnam."},
+    {yr:"1965–1975",t:"Vietnam War",d:"US intervention fails; Saigon falls in April 1975 and Vietnam is reunified."},
+    {yr:"1986",t:"Đổi Mới — Economic Reforms",d:"Vietnam introduces market reforms, triggering decades of rapid growth."},
+  ]},
+  "South Korea":{flag:"🇰🇷",sub:"East Asia · Republic 1948",events:[
+    {yr:"918",t:"Goryeo Dynasty",d:"Wang Geon unifies the peninsula and gives Korea its name."},
+    {yr:"1392",t:"Joseon Dynasty",d:"Yi Seonggye founds the Joseon dynasty; 500 years of Confucian governance shapes Korean culture."},
+    {yr:"1443",t:"Hangul Alphabet Created",d:"King Sejong the Great creates the Korean alphabet, enabling widespread literacy."},
+    {yr:"1910",t:"Japanese Annexation",d:"Japan annexes Korea and begins 35 years of colonial rule."},
+    {yr:"1950–1953",t:"Korean War",d:"North and South Korea fight a devastating war; the peninsula remains divided."},
+    {yr:"1988",t:"Seoul Olympics",d:"South Korea hosts the Olympics, showcasing its remarkable 'economic miracle'."},
+    {yr:"2012",t:"K-Pop Goes Global",d:"Psy's 'Gangnam Style' is the first YouTube video to reach 1 billion views."},
+  ]},
+  "Poland":{flag:"🇵🇱",sub:"Central Europe · Republic",events:[
+    {yr:"966",t:"Poland Baptised",d:"Duke Mieszko I accepts Christianity, integrating Poland into European Christendom."},
+    {yr:"1410",t:"Battle of Grunwald",d:"Poland-Lithuania defeats the Teutonic Knights in one of medieval Europe's largest battles."},
+    {yr:"1795",t:"Poland Vanishes — Partitioned",d:"Russia, Prussia and Austria partition Poland; it disappears from the map for 123 years."},
+    {yr:"1918",t:"Independence Restored",d:"Poland re-emerges as an independent state after World War I."},
+    {yr:"1939",t:"Nazi & Soviet Invasion",d:"Germany invades on 1 September; the USSR invades 17 days later — WWII begins."},
+    {yr:"1980",t:"Solidarity Movement Founded",d:"Lech Wałęsa leads the first independent union in the communist bloc."},
+    {yr:"1989",t:"Communism Falls",d:"Solidarity wins a landslide election, triggering communism's fall across Eastern Europe."},
+  ]},
+  "Ukraine":{flag:"🇺🇦",sub:"Eastern Europe · Independent 1991",events:[
+    {yr:"882",t:"Kyiv Rus' Founded",d:"Prince Oleg captures Kyiv, founding the Kyiv Rus' — the predecessor of Ukraine and Russia."},
+    {yr:"988",t:"Baptism of the Rus'",d:"Prince Volodymyr adopts Christianity in Kyiv, defining Slavic civilisation."},
+    {yr:"1932–1933",t:"Holodomor — Ukrainian Famine",d:"Stalin's collectivisation triggers a man-made famine; 3–7 million Ukrainians die."},
+    {yr:"1986",t:"Chernobyl Disaster",d:"Reactor No. 4 explodes in the world's worst nuclear accident, releasing radiation across Europe."},
+    {yr:"1991",t:"Ukrainian Independence",d:"Ukraine declares independence on 24 August following the collapse of the USSR."},
+    {yr:"2004",t:"Orange Revolution",d:"Mass protests overturn a fraudulent election and usher in democratic reform."},
+    {yr:"2022",t:"Full-Scale Russian Invasion",d:"Russia launches a full-scale invasion on 24 February; Ukraine resists in Europe's largest war since WWII."},
+  ]},
+  "Norway":{flag:"🇳🇴",sub:"Northern Europe · Kingdom",events:[
+    {yr:"~800",t:"Viking Age Begins",d:"Norwegian Vikings raid Lindisfarne, opening the age of Norse expansion."},
+    {yr:"1000",t:"Leif Erikson Reaches America",d:"Leif Erikson sails to North America — 500 years before Columbus."},
+    {yr:"1814",t:"Norwegian Constitution",d:"Norway adopts one of the world's most progressive constitutions on 17 May."},
+    {yr:"1905",t:"Independence from Sweden",d:"Norway peacefully dissolves the union with Sweden."},
+    {yr:"1940",t:"Nazi Occupation",d:"Germany invades in April 1940; Norway resists under the exiled King Haakon VII."},
+    {yr:"1969",t:"North Sea Oil Discovered",d:"Vast oil reserves transform Norway into one of the world's wealthiest nations."},
+  ]},
+  "Sweden":{flag:"🇸🇪",sub:"Northern Europe · Kingdom",events:[
+    {yr:"~800–1100",t:"Viking Age",d:"Swedish Vikings — known as Varangians — travel east to trade as far as Constantinople."},
+    {yr:"1523",t:"Swedish Independence",d:"Gustav Vasa breaks from the Kalmar Union and is elected King of Sweden."},
+    {yr:"1809",t:"Constitutional Monarchy",d:"After losing Finland to Russia, Sweden adopts a new constitution."},
+    {yr:"1901",t:"First Nobel Prizes Awarded",d:"The first Nobel Prizes are awarded in Stockholm, fulfilling Alfred Nobel's 1895 will."},
+    {yr:"1932",t:"Social Democratic Model Begins",d:"The Social Democrats begin building the Swedish welfare state."},
+    {yr:"2022",t:"NATO Membership Application",d:"Russia's invasion of Ukraine ends Sweden's 200-year policy of neutrality."},
+  ]},
+  "Netherlands":{flag:"🇳🇱",sub:"Western Europe · Kingdom",events:[
+    {yr:"1568",t:"Dutch Revolt Begins",d:"The 'Eighty Years' War' against Spanish rule eventually creates an independent Dutch state."},
+    {yr:"1602",t:"VOC Founded — First Stock Company",d:"The Dutch East India Company becomes the world's first publicly listed company."},
+    {yr:"1648",t:"Peace of Westphalia — Independence",d:"The Treaty of Münster recognises Dutch independence and establishes modern international law."},
+    {yr:"1688",t:"William of Orange Invades England",d:"Dutch ruler William III becomes King of England in the 'Glorious Revolution'."},
+    {yr:"1940–1945",t:"Nazi Occupation",d:"Germany occupies the Netherlands; 75% of Dutch Jews are murdered in the Holocaust."},
+    {yr:"2001",t:"First Country to Legalise Same-Sex Marriage",d:"The Netherlands becomes the first country in the world to legally recognise same-sex marriage."},
+  ]},
+  "Portugal":{flag:"🇵🇹",sub:"Iberian Peninsula · Kingdom since 1143",events:[
+    {yr:"1143",t:"Kingdom of Portugal Founded",d:"Afonso I declares himself King of Portugal."},
+    {yr:"1488",t:"Cape of Good Hope Rounded",d:"Bartolomeu Dias rounds Africa's southern tip, opening the sea route to Asia."},
+    {yr:"1498",t:"Vasco da Gama Reaches India",d:"Da Gama completes the first direct sea voyage from Europe to India."},
+    {yr:"1500",t:"Brazil Claimed",d:"Pedro Álvares Cabral claims Brazil for Portugal."},
+    {yr:"1755",t:"Lisbon Earthquake",d:"A massive earthquake and tsunami kill 30,000–50,000 people and devastate Lisbon."},
+    {yr:"1974",t:"Carnation Revolution",d:"A peaceful military coup ends 48 years of dictatorship; carnations become the symbol."},
+  ]},
+  "Iraq":{flag:"🇮🇶",sub:"Middle East · Republic",events:[
+    {yr:"3500 BC",t:"Sumerian Civilisation",d:"Southern Mesopotamia (modern Iraq) hosts Sumer — the world's first civilisation with cities and writing."},
+    {yr:"1792 BC",t:"Code of Hammurabi",d:"Babylonian King Hammurabi codifies one of the world's earliest sets of written laws."},
+    {yr:"762 AD",t:"Baghdad Founded",d:"The Round City of Baghdad is founded and grows into the world's largest medieval city."},
+    {yr:"1258",t:"Mongol Sack of Baghdad",d:"Hulagu Khan destroys Baghdad, killing hundreds of thousands and ending the Abbasid Caliphate."},
+    {yr:"1920",t:"British Mandate of Mesopotamia",d:"The modern state of Iraq is created from three Ottoman provinces under British control."},
+    {yr:"1979",t:"Saddam Hussein Takes Power",d:"Saddam begins a 24-year dictatorship marked by wars and oppression."},
+    {yr:"2003",t:"US-led Invasion",d:"A US-led coalition invades; Saddam ouster but Iraq descends into sectarian war."},
+  ]},
+  "Afghanistan":{flag:"🇦🇫",sub:"Central Asia · Crossroads of Empires",events:[
+    {yr:"330 BC",t:"Alexander the Great",d:"Alexander conquers Bactria and founds Alexandria of the Caucasus (modern Bagram)."},
+    {yr:"652 AD",t:"Arab Conquest & Islam",d:"Arab armies bring Islam to the region, fundamentally reshaping its culture."},
+    {yr:"1747",t:"Durrani Empire Founded",d:"Ahmad Shah Durrani founds the Durrani Empire, the foundation of modern Afghanistan."},
+    {yr:"1839–1842",t:"First Anglo-Afghan War",d:"Britain invades; the disastrous retreat from Kabul kills nearly an entire British-Indian army."},
+    {yr:"1979–1989",t:"Soviet-Afghan War",d:"The USSR invades; a decade of warfare ends with Soviet withdrawal."},
+    {yr:"2001",t:"US Invasion — Post 9/11",d:"A US-led coalition topples the Taliban following the September 11 attacks."},
+    {yr:"2021",t:"Taliban Return to Power",d:"US forces withdraw; the Taliban retake Kabul in days."},
+  ]},
+  "Kenya":{flag:"🇰🇪",sub:"East Africa · Independent 1963",events:[
+    {yr:"3.3M BC",t:"Oldest Stone Tools",d:"The Lomekwian stone tools found in Kenya are the world's oldest known human-made tools."},
+    {yr:"900–1500 AD",t:"Swahili City-States",d:"Coastal cities like Mombasa grow rich from Indian Ocean trade, blending African and Arab cultures."},
+    {yr:"1895",t:"British East Africa Protectorate",d:"Britain establishes a protectorate over Kenya."},
+    {yr:"1952–1960",t:"Mau Mau Uprising",d:"Kikuyu fighters battle British colonial forces for independence and land rights."},
+    {yr:"1963",t:"Independence",d:"Jomo Kenyatta becomes Kenya's first PM as independence is granted on 12 December."},
+    {yr:"2007",t:"Post-Election Violence",d:"Disputed elections trigger ethnic violence killing over 1,000 people."},
+  ]},
+  "Thailand":{flag:"🇹🇭",sub:"Southeast Asia · Kingdom",events:[
+    {yr:"1238",t:"Sukhothai Kingdom",d:"Sukhothai rises as an early Thai kingdom, later remembered for its script, law and Buddhist art."},
+    {yr:"1351",t:"Ayutthaya Founded",d:"King U Thong founds Ayutthaya, which grows into a powerful trading kingdom for four centuries."},
+    {yr:"1767",t:"Fall of Ayutthaya",d:"Burmese forces destroy Ayutthaya, ending one of Southeast Asia's great capitals."},
+    {yr:"1782",t:"Bangkok Becomes Capital",d:"Rama I founds the Chakri dynasty and establishes Bangkok as the royal capital."},
+    {yr:"1855",t:"Bowring Treaty",d:"Siam opens wider trade with Britain, accelerating economic and diplomatic modernisation."},
+    {yr:"1932",t:"Siamese Revolution",d:"A bloodless revolution ends absolute monarchy and creates a constitutional monarchy."},
+    {yr:"1939",t:"Siam Renamed Thailand",d:"The country adopts the name Thailand, meaning land of the free."},
+    {yr:"1997",t:"Asian Financial Crisis",d:"The baht float triggers a regional crisis and major economic reforms."},
+  ]},
+  "Malaysia":{flag:"🇲🇾",sub:"Southeast Asia · Federation 1963",events:[
+    {yr:"1400s",t:"Malacca Sultanate",d:"Malacca becomes a major Islamic trading hub linking India, China and the Malay world."},
+    {yr:"1511",t:"Portuguese Capture Malacca",d:"Portugal seizes Malacca, beginning centuries of European competition over the strait."},
+    {yr:"1824",t:"Anglo-Dutch Treaty",d:"Britain and the Netherlands divide influence in the Malay-Indonesian world."},
+    {yr:"1941–1945",t:"Japanese Occupation",d:"Japan occupies Malaya and Borneo during World War II."},
+    {yr:"1957",t:"Malaya Independence",d:"The Federation of Malaya gains independence from Britain under Tunku Abdul Rahman."},
+    {yr:"1963",t:"Malaysia Formed",d:"Malaya, Sabah, Sarawak and Singapore form Malaysia; Singapore leaves in 1965."},
+    {yr:"1998",t:"Reformasi Movement",d:"Political protests and reforms follow the Asian financial crisis."},
+  ]},
+  "Philippines":{flag:"🇵🇭",sub:"Southeast Asia · Republic",events:[
+    {yr:"1521",t:"Magellan Arrives",d:"Ferdinand Magellan reaches the islands, opening the Spanish colonial era."},
+    {yr:"1565",t:"Spanish Colony Established",d:"Miguel Lopez de Legazpi founds the first permanent Spanish settlement."},
+    {yr:"1896",t:"Philippine Revolution",d:"Filipino revolutionaries rise against Spanish rule."},
+    {yr:"1898",t:"Independence Declared",d:"Emilio Aguinaldo declares independence, but the islands soon come under US control."},
+    {yr:"1942–1945",t:"Japanese Occupation",d:"Japan occupies the Philippines until Allied forces return."},
+    {yr:"1946",t:"Republic Independence",d:"The Philippines gains full independence from the United States."},
+    {yr:"1986",t:"People Power Revolution",d:"Mass protests peacefully remove Ferdinand Marcos and restore democracy."},
+  ]},
+  "Singapore":{flag:"🇸🇬",sub:"Southeast Asia · Republic 1965",events:[
+    {yr:"1819",t:"Raffles Trading Post",d:"Stamford Raffles establishes a British trading post at Singapore."},
+    {yr:"1867",t:"Crown Colony",d:"Singapore becomes a British Crown Colony within the Straits Settlements."},
+    {yr:"1942",t:"Fall of Singapore",d:"Japan captures Singapore in one of Britain's greatest wartime defeats."},
+    {yr:"1959",t:"Self-Government",d:"Singapore gains internal self-government with Lee Kuan Yew as prime minister."},
+    {yr:"1963",t:"Joins Malaysia",d:"Singapore becomes part of Malaysia after leaving British rule."},
+    {yr:"1965",t:"Independence",d:"Singapore separates from Malaysia and becomes an independent republic."},
+    {yr:"1970s–1990s",t:"Economic Transformation",d:"Rapid industrialisation turns Singapore into a global finance and shipping hub."},
+  ]},
+  "Myanmar":{flag:"🇲🇲",sub:"Southeast Asia · Union",events:[
+    {yr:"849",t:"Pagan Founded",d:"Pagan emerges as the first major Burmese kingdom in the Irrawaddy valley."},
+    {yr:"1057",t:"Anawrahta Expands Pagan",d:"King Anawrahta unifies much of Myanmar and strengthens Theravada Buddhism."},
+    {yr:"1885",t:"British Conquest",d:"Britain annexes Upper Burma after the Third Anglo-Burmese War."},
+    {yr:"1948",t:"Independence",d:"Burma gains independence from Britain."},
+    {yr:"1962",t:"Military Coup",d:"General Ne Win seizes power, beginning decades of military rule."},
+    {yr:"1988",t:"8888 Uprising",d:"Nationwide pro-democracy protests are violently suppressed."},
+    {yr:"2021",t:"Military Coup",d:"The army overthrows the elected government, triggering mass resistance and civil conflict."},
+  ]},
+  "Cambodia":{flag:"🇰🇭",sub:"Southeast Asia · Kingdom",events:[
+    {yr:"802",t:"Khmer Empire Begins",d:"Jayavarman II founds the Khmer Empire, one of Southeast Asia's greatest powers."},
+    {yr:"1113–1150",t:"Angkor Wat Built",d:"Suryavarman II builds Angkor Wat, the world's largest religious monument."},
+    {yr:"1431",t:"Fall of Angkor",d:"Ayutthaya forces sack Angkor, shifting Khmer power southward."},
+    {yr:"1863",t:"French Protectorate",d:"Cambodia becomes a French protectorate."},
+    {yr:"1953",t:"Independence",d:"King Norodom Sihanouk secures independence from France."},
+    {yr:"1975–1979",t:"Khmer Rouge Regime",d:"Pol Pot's regime kills roughly a quarter of the population."},
+    {yr:"1991",t:"Paris Peace Agreements",d:"A UN-backed peace process begins after decades of war."},
+  ]},
+  "Laos":{flag:"🇱🇦",sub:"Southeast Asia · People's Republic",events:[
+    {yr:"1353",t:"Lan Xang Founded",d:"Fa Ngum founds the kingdom of Lan Xang, the 'Land of a Million Elephants'."},
+    {yr:"1707",t:"Lan Xang Splits",d:"The kingdom fragments into Luang Prabang, Vientiane and Champasak."},
+    {yr:"1893",t:"French Protectorate",d:"Laos becomes part of French Indochina."},
+    {yr:"1953",t:"Independence",d:"Laos gains full independence from France."},
+    {yr:"1964–1973",t:"Secret War",d:"Heavy US bombing and civil war make Laos one of the most bombed countries in history."},
+    {yr:"1975",t:"Lao PDR Founded",d:"The Pathet Lao take power and establish the Lao People's Democratic Republic."},
+  ]},
+  "Peru":{flag:"🇵🇪",sub:"South America · Republic",events:[
+    {yr:"1200s",t:"Inca Rise",d:"The Inca state grows in the Andes before becoming the largest empire in pre-Columbian America."},
+    {yr:"1532",t:"Spanish Conquest",d:"Francisco Pizarro captures Atahualpa, beginning Spanish rule."},
+    {yr:"1572",t:"Last Inca Resistance Ends",d:"Tupac Amaru is executed, ending the final Neo-Inca state."},
+    {yr:"1821",t:"Independence Declared",d:"Jose de San Martin proclaims Peru's independence in Lima."},
+    {yr:"1879–1883",t:"War of the Pacific",d:"Peru and Bolivia fight Chile, losing territory and suffering occupation."},
+    {yr:"1980–2000",t:"Internal Conflict",d:"The Shining Path insurgency and state response cause tens of thousands of deaths."},
+  ]},
+  "Chile":{flag:"🇨🇱",sub:"South America · Republic",events:[
+    {yr:"1541",t:"Santiago Founded",d:"Pedro de Valdivia founds Santiago as a Spanish colonial city."},
+    {yr:"1810",t:"First National Government",d:"Chile begins its independence process with a governing junta."},
+    {yr:"1818",t:"Independence",d:"Chile secures independence after victory at Maipu."},
+    {yr:"1879–1883",t:"War of the Pacific",d:"Chile defeats Peru and Bolivia, gaining nitrate-rich northern territories."},
+    {yr:"1973",t:"Military Coup",d:"General Augusto Pinochet overthrows President Salvador Allende."},
+    {yr:"1990",t:"Return to Democracy",d:"Civilian rule returns after a referendum rejects continued dictatorship."},
+  ]},
+  "Colombia":{flag:"🇨🇴",sub:"South America · Republic",events:[
+    {yr:"1538",t:"Bogota Founded",d:"Spanish forces establish Santa Fe de Bogota in the highlands."},
+    {yr:"1810",t:"Independence Movement",d:"Local leaders form a junta in Bogota, starting the independence struggle."},
+    {yr:"1819",t:"Battle of Boyaca",d:"Simon Bolivar's victory secures independence for New Granada."},
+    {yr:"1886",t:"Republic of Colombia",d:"A new constitution creates the Republic of Colombia."},
+    {yr:"1948",t:"La Violencia Begins",d:"The assassination of Jorge Eliecer Gaitan triggers years of partisan violence."},
+    {yr:"2016",t:"FARC Peace Accord",d:"The government and FARC sign a peace agreement after decades of conflict."},
+  ]},
+  "Morocco":{flag:"🇲🇦",sub:"North Africa · Kingdom",events:[
+    {yr:"788",t:"Idrisid Dynasty",d:"Idris I founds a dynasty often seen as the beginning of the Moroccan state."},
+    {yr:"1062",t:"Marrakesh Founded",d:"The Almoravids found Marrakesh, a major imperial capital."},
+    {yr:"1415",t:"Portuguese Capture Ceuta",d:"European expansion begins on Morocco's northern coast."},
+    {yr:"1912",t:"French and Spanish Protectorates",d:"Morocco is divided into protectorate zones under European control."},
+    {yr:"1956",t:"Independence",d:"Morocco regains independence under Sultan Mohammed V."},
+    {yr:"1975",t:"Green March",d:"Morocco organises a mass march into Western Sahara after Spain's withdrawal."},
+  ]},
+  "Algeria":{flag:"🇩🇿",sub:"North Africa · Republic",events:[
+    {yr:"202 BC",t:"Numidian Kingdom",d:"Masinissa builds a powerful Berber kingdom allied with Rome."},
+    {yr:"1516",t:"Ottoman Regency",d:"Algiers becomes an Ottoman regency and a major Mediterranean power."},
+    {yr:"1830",t:"French Invasion",d:"France invades Algiers, beginning 132 years of colonial rule."},
+    {yr:"1954–1962",t:"War of Independence",d:"The FLN fights France in a brutal anti-colonial war."},
+    {yr:"1962",t:"Independence",d:"Algeria becomes independent after the Evian Accords."},
+    {yr:"1991–2002",t:"Civil War",d:"A cancelled election leads to a decade of violence."},
+  ]},
+  "Ghana":{flag:"🇬🇭",sub:"West Africa · Independent 1957",events:[
+    {yr:"1200s",t:"Akan States Rise",d:"Akan-speaking states grow around gold trade routes in West Africa."},
+    {yr:"1482",t:"Elmina Castle Built",d:"Portugal builds Elmina Castle, later central to Atlantic trade and slavery."},
+    {yr:"1701",t:"Ashanti Empire Founded",d:"Osei Tutu unifies Ashanti states into a powerful inland empire."},
+    {yr:"1874",t:"British Gold Coast Colony",d:"Britain declares the Gold Coast a crown colony."},
+    {yr:"1957",t:"Independence",d:"Ghana becomes the first sub-Saharan African colony to gain independence."},
+    {yr:"1992",t:"Fourth Republic",d:"A new constitution restores multiparty democracy."},
+  ]},
+  "Tanzania":{flag:"🇹🇿",sub:"East Africa · Union 1964",events:[
+    {yr:"1000s",t:"Swahili Coast Trade",d:"Coastal city-states link East Africa to Arabia, India and China."},
+    {yr:"1840",t:"Zanzibar Sultanate",d:"The Omani sultan moves his capital to Zanzibar, making it a trade center."},
+    {yr:"1885",t:"German East Africa",d:"Germany claims Tanganyika as part of its East African empire."},
+    {yr:"1961",t:"Tanganyika Independence",d:"Tanganyika gains independence under Julius Nyerere."},
+    {yr:"1964",t:"Tanzania Formed",d:"Tanganyika and Zanzibar unite to form Tanzania."},
+    {yr:"1967",t:"Arusha Declaration",d:"Nyerere launches ujamaa socialism and rural development policies."},
+  ]},
+  "New Zealand":{flag:"🇳🇿",sub:"Oceania · Realm",events:[
+    {yr:"~1250",t:"Polynesian Settlement",d:"Maori ancestors settle Aotearoa after long Pacific voyages."},
+    {yr:"1642",t:"Tasman Sighted New Zealand",d:"Dutch explorer Abel Tasman becomes the first known European to sight the islands."},
+    {yr:"1840",t:"Treaty of Waitangi",d:"Maori chiefs and Britain sign the treaty considered New Zealand's founding document."},
+    {yr:"1893",t:"Women's Suffrage",d:"New Zealand becomes the first self-governing country to give women the vote."},
+    {yr:"1907",t:"Dominion Status",d:"New Zealand becomes a dominion within the British Empire."},
+    {yr:"1985",t:"Nuclear-Free Policy",d:"New Zealand bans nuclear-armed ships, shaping its independent foreign policy."},
+  ]},
+  "Switzerland":{flag:"🇨🇭",sub:"Central Europe · Confederation",events:[
+    {yr:"1291",t:"Federal Charter",d:"Alpine communities form an alliance traditionally seen as Switzerland's founding moment."},
+    {yr:"1499",t:"Swabian War",d:"Swiss victory strengthens practical independence from the Holy Roman Empire."},
+    {yr:"1648",t:"Independence Recognised",d:"The Peace of Westphalia recognises Swiss independence."},
+    {yr:"1815",t:"Neutrality Guaranteed",d:"The Congress of Vienna recognises Swiss neutrality."},
+    {yr:"1848",t:"Federal Constitution",d:"Switzerland becomes a modern federal state."},
+    {yr:"2002",t:"Joins the United Nations",d:"Switzerland joins the UN after a national referendum."},
+  ]},
+  "Austria":{flag:"🇦🇹",sub:"Central Europe · Republic",events:[
+    {yr:"976",t:"Margraviate of Austria",d:"Austria emerges as a frontier territory of the Holy Roman Empire."},
+    {yr:"1278",t:"Habsburg Rule Begins",d:"The Habsburg dynasty gains Austria and rules for centuries."},
+    {yr:"1804",t:"Austrian Empire",d:"Francis II proclaims the Austrian Empire during the Napoleonic era."},
+    {yr:"1867",t:"Austria-Hungary Created",d:"The Compromise creates the Dual Monarchy of Austria-Hungary."},
+    {yr:"1918",t:"Republic Founded",d:"Austria becomes a republic after World War I and imperial collapse."},
+    {yr:"1955",t:"State Treaty & Neutrality",d:"Occupation ends and Austria declares permanent neutrality."},
+  ]},
+  "Denmark":{flag:"🇩🇰",sub:"Northern Europe · Kingdom",events:[
+    {yr:"958",t:"Harald Bluetooth Rules",d:"Harald Bluetooth unifies Denmark and promotes Christianity."},
+    {yr:"1016",t:"North Sea Empire",d:"Cnut the Great rules Denmark, England and Norway."},
+    {yr:"1397",t:"Kalmar Union",d:"Denmark leads a union with Norway and Sweden."},
+    {yr:"1849",t:"Constitutional Monarchy",d:"Denmark adopts a liberal constitution, ending absolute monarchy."},
+    {yr:"1940–1945",t:"German Occupation",d:"Nazi Germany occupies Denmark during World War II."},
+    {yr:"1973",t:"Joins European Communities",d:"Denmark joins what later becomes the European Union."},
+  ]},
+  "Finland":{flag:"🇫🇮",sub:"Northern Europe · Republic",events:[
+    {yr:"1150s",t:"Swedish Rule Begins",d:"Finland becomes part of the Swedish realm over the medieval period."},
+    {yr:"1809",t:"Grand Duchy under Russia",d:"Sweden cedes Finland to Russia, where it gains autonomous status."},
+    {yr:"1917",t:"Independence",d:"Finland declares independence during the Russian Revolution."},
+    {yr:"1939–1940",t:"Winter War",d:"Finland resists Soviet invasion despite overwhelming odds."},
+    {yr:"1995",t:"Joins the EU",d:"Finland becomes a member of the European Union."},
+    {yr:"2023",t:"Joins NATO",d:"Finland joins NATO after Russia's full-scale invasion of Ukraine."},
+  ]},
+  "Belgium":{flag:"🇧🇪",sub:"Western Europe · Kingdom",events:[
+    {yr:"57 BC",t:"Roman Conquest",d:"Julius Caesar conquers the Belgic tribes of northern Gaul."},
+    {yr:"1830",t:"Belgian Revolution",d:"Belgium breaks from the Netherlands and becomes independent."},
+    {yr:"1885",t:"Congo Free State",d:"King Leopold II takes personal control of Congo, leading to severe exploitation."},
+    {yr:"1914",t:"German Invasion",d:"Germany invades neutral Belgium, helping trigger Britain's entry into World War I."},
+    {yr:"1958",t:"Brussels Hosts Expo 58",d:"The Atomium is built for the first major World's Fair after World War II."},
+    {yr:"1993",t:"Federal State",d:"Belgium formally becomes a federal state divided among regions and communities."},
+  ]},
+  "Czechia":{flag:"🇨🇿",sub:"Central Europe · Republic",events:[
+    {yr:"870",t:"Great Moravia",d:"A Slavic state flourishes in Central Europe and spreads Christianity and literacy."},
+    {yr:"1348",t:"Charles University Founded",d:"Prague becomes a major European center under Charles IV."},
+    {yr:"1419–1434",t:"Hussite Wars",d:"Religious reformers and royal forces fight after Jan Hus's execution."},
+    {yr:"1918",t:"Czechoslovakia Founded",d:"Czechs and Slovaks form a new republic after World War I."},
+    {yr:"1968",t:"Prague Spring",d:"Reform communism is crushed by a Warsaw Pact invasion."},
+    {yr:"1989",t:"Velvet Revolution",d:"Peaceful protests end communist rule."},
+    {yr:"1993",t:"Velvet Divorce",d:"Czechoslovakia peacefully splits into Czechia and Slovakia."},
+  ]},
+};
+
+// ═══════════════════════════════════════════════════════════
+//  FUN FACTS DATABASE
+// ═══════════════════════════════════════════════════════════
+const FACTS = {
+  "United States of America": [
+    "The US has the world's largest economy — about 25% of global GDP — yet ranks below 30 countries in life expectancy.",
+    "The American flag has been redesigned 27 times. The current 50-star design was created by a 17-year-old student as a school project; he got a B minus.",
+    "More people live in California alone than in all of Canada.",
+    "The US has never had an official national language. English is de facto but was never formally legislated.",
+    "Americans collectively eat about 100 acres of pizza every single day.",
+  ],
+  "United Kingdom": [
+    "The UK has no written constitution — it's one of only three countries in the world that doesn't (alongside Israel and New Zealand).",
+    "Big Ben is actually the name of the bell inside the tower, not the tower itself. The tower is officially called the Elizabeth Tower.",
+    "The British Empire was so vast that the sun literally never set on it — at its peak it covered 24% of Earth's land surface.",
+    "The shortest war in history was between Britain and Zanzibar in 1896. It lasted just 38 minutes.",
+    "Oxford University is older than the Aztec Empire — teaching began there around 1096 AD.",
+  ],
+  "France": [
+    "France is the most visited country in the world, welcoming around 90 million tourists per year.",
+    "The Eiffel Tower grows by up to 15 cm in summer as the iron expands in the heat.",
+    "France has 11 different time zones — more than any other country on Earth, thanks to its overseas territories.",
+    "The word 'salary' comes from the Latin 'salarium', relating to salt — and the French word 'salaire' preserves this perfectly.",
+    "Louis XIX holds the record for shortest reign as a monarch — he was King of France for just 20 minutes before abdicating in 1830.",
+  ],
+  "Germany": [
+    "Germany has over 1,500 different types of beer and around 1,300 breweries — the most of any country in the world.",
+    "The gummy bear was invented in Germany in 1922 by Hans Riegel of Bonn, who named his company Haribo after himself and his city.",
+    "Germany borders nine countries — more than any other country in Europe.",
+    "The first printed book in Europe was produced in Germany — Gutenberg's Bible around 1455.",
+    "Germans recycle about 65% of their waste, making them one of the world's best recyclers.",
+  ],
+  "Russia": [
+    "Russia is so large that it spans 11 time zones — when people in Kaliningrad are having breakfast, people in Kamchatka are going to sleep.",
+    "Lake Baikal in Russia contains about 20% of the world's entire unfrozen fresh surface water.",
+    "Russia has more nuclear warheads than any country on Earth — about 6,000.",
+    "The Trans-Siberian Railway is the longest railway line in the world at 9,289 km, crossing 8 time zones.",
+    "Moscow has more billionaires than any other city in the world.",
+  ],
+  "China": [
+    "China produces and consumes about half of the world's pork. Pork is so important that the Chinese word for 'meat' (肉, ròu) by default means pork.",
+    "The Great Wall of China is not visible from space with the naked eye — this is a popular myth. Astronauts have confirmed it.",
+    "China has the world's largest standing military with approximately 2 million active troops.",
+    "Fortune cookies were not invented in China. They were created in San Francisco in the early 1900s.",
+    "China has only one official time zone despite spanning what would naturally be five zones.",
+  ],
+  "Japan": [
+    "Japan has the world's oldest company — Kongō Gumi, a construction firm founded in 578 AD. It operated for over 1,400 years.",
+    "Japan has more than 6,800 islands. About 430 are inhabited.",
+    "Vending machines in Japan sell everything from hot ramen to live crabs and even used underwear.",
+    "Japan has the world's lowest murder rate for a major country — fewer homicides per year than Chicago.",
+    "Mt. Fuji is technically privately owned — the upper portion is owned by Fujisan Hongū Sengen Taisha shrine.",
+  ],
+  "India": [
+    "India has the most vegetarians of any country on Earth — around 30–40% of the population (400+ million people).",
+    "Chess was invented in India around the 6th century AD. The game spread westward through Persia and the Arab world.",
+    "India is the world's largest democracy with over 900 million registered voters.",
+    "The number zero was invented in India. The mathematician Brahmagupta formalized the rules of zero in 628 AD.",
+    "India produces more films per year than any other country — about 1,800–2,000 films annually.",
+  ],
+  "Egypt": [
+    "The pyramids of Giza were already 2,500 years old when Cleopatra was alive. They are as ancient to her as she is to us.",
+    "Egypt has more Facebook users than any other country in Africa — over 45 million.",
+    "Ancient Egyptians used moldy bread as an antibiotic thousands of years before penicillin was discovered.",
+    "The world's oldest dress was found in Egypt. The Tarkhan Dress is estimated to be 5,100 years old.",
+    "Cats were sacred in ancient Egypt. Killing one — even accidentally — was punishable by death.",
+  ],
+  "Brazil": [
+    "Brazil is the only country in South America where Portuguese is the official language. All its neighbours speak Spanish.",
+    "The Amazon rainforest in Brazil produces about 20% of the world's oxygen and is home to 10% of all species on Earth.",
+    "Brazil has won the FIFA World Cup 5 times — more than any other nation.",
+    "The Christ the Redeemer statue in Rio de Janeiro was struck by lightning 3–4 times a year, requiring regular repairs.",
+    "Brazil is the world's largest producer of coffee, responsible for about one-third of global production.",
+  ],
+  "Italy": [
+    "Italy is home to more UNESCO World Heritage Sites than any other country — 58 in total.",
+    "The first university in the Western world was founded in Italy — the University of Bologna in 1088 AD.",
+    "Italians consume about 14 kg of pasta per person per year. There are over 350 officially recognized pasta shapes.",
+    "The Vatican City — the world's smallest country — is entirely surrounded by Italy.",
+    "Pizza was invented in Naples in the 18th century. The Margherita pizza was named after Queen Margherita of Savoy in 1889.",
+  ],
+  "Greece": [
+    "Greece has more archaeological museums than any other country in the world.",
+    "The word 'alphabet' comes from the first two Greek letters: alpha and beta.",
+    "About 7% of all marble produced in history came from Greece. The Parthenon uses 22,000 tonnes of Pentelic marble.",
+    "Ancient Greeks believed that redheads turned into vampires when they died.",
+    "The Greek language is one of the world's oldest, with records going back 3,500 years.",
+  ],
+  "Spain": [
+    "Spain has the second-highest number of UNESCO World Heritage Sites in the world.",
+    "La Tomatina festival — an annual tomato fight — sees about 145 metric tons of tomatoes thrown in a single hour in Buñol.",
+    "Spain has the world's oldest restaurant still in operation — the Sobrino de Botín in Madrid, opened in 1725.",
+    "The Spanish siesta is not a myth — businesses in many towns still close between 2–5 PM.",
+    "Flamenco was not originally music — it began purely as a form of dance in the Andalusia region.",
+  ],
+  "Australia": [
+    "Australia is the only country that is also a continent — and the world's largest island.",
+    "Australia has more than 10,000 beaches. If you visited a new beach every day, it would take over 27 years to see them all.",
+    "The box jellyfish found off Australia's coast is considered the most venomous marine animal in the world.",
+    "Australia is home to 21 of the world's 25 most venomous snakes.",
+    "The kangaroo and emu on the Australian coat of arms were chosen because neither can walk backwards — symbolizing forward progress.",
+  ],
+  "Canada": [
+    "Canada has more lakes than the rest of the world combined — approximately 31,752 lakes larger than 3 km².",
+    "Canada is the world's second-largest country by total area but has only about 38 million people.",
+    "The Hawaiian pizza was actually invented in Canada, by Greek-Canadian Sam Panopoulos in 1962 in Ontario.",
+    "Basketball was invented by Canadian Dr. James Naismith in 1891, while he was working in Massachusetts, USA.",
+    "Canada has maintained diplomatic relations with every country it has ever been at war with.",
+  ],
+  "Mexico": [
+    "Mexico City is sinking at a rate of about 10 cm per year because it was built on an ancient lake bed.",
+    "Mexico introduced chocolate, chilli peppers, and corn to the world.",
+    "The chihuahua dog is named after the Mexican state of Chihuahua where it was discovered.",
+    "Mexico has the largest Spanish-speaking population in the world — more than Spain itself.",
+    "The ancient Aztec city of Tenochtitlán (now Mexico City) was one of the largest cities in the world in 1500 AD, bigger than London or Paris at the time.",
+  ],
+  "Argentina": [
+    "Argentina has the highest ratio of psychologists per capita in the world — Buenos Aires alone has more psychoanalysts than New York and Paris combined.",
+    "The tango originated in the working-class neighbourhoods of Buenos Aires in the late 19th century.",
+    "Argentina is where the dinosaur fossils of the largest land animals ever known (Argentinosaurus and Patagotitan) were discovered.",
+    "Pope Francis, the current head of the Catholic Church, is Argentinian — the first Latin American pope in history.",
+    "Argentina has the highest consumption of beef per capita in the world.",
+  ],
+  "South Africa": [
+    "South Africa is the only country to have voluntarily given up its nuclear weapons — it had 6 bombs and dismantled them all.",
+    "South Africa has 11 official languages — the most of any country in the world (tied with Zimbabwe).",
+    "The Cradle of Humankind near Johannesburg contains the world's densest concentration of human ancestral remains.",
+    "South Africa is the only country in the world to host the FIFA World Cup without its national team reaching the knockout stage.",
+    "Two of the world's three largest diamonds were found in South Africa — the Cullinan and the Excelsior.",
+  ],
+  "Nigeria": [
+    "Nigeria is the most populous country in Africa — with over 220 million people, it has about 1 in 6 Africans.",
+    "Nollywood, Nigeria's film industry, produces more films per year than Hollywood and is second only to Bollywood globally.",
+    "Nigeria has over 500 distinct languages spoken within its borders.",
+    "The Nigerian city of Lagos is projected to be the world's largest city by 2100 with a population possibly exceeding 100 million.",
+    "Nigeria is the world's largest producer of cassava, yam, and cowpeas.",
+  ],
+  "Ethiopia": [
+    "Ethiopia is the only African country to have successfully resisted European colonisation (except for a brief Italian occupation 1936–1941).",
+    "Ethiopia follows a calendar that is 7–8 years behind the Gregorian calendar. They celebrated the year 2000 in 2007.",
+    "Coffee originates from Ethiopia. The word 'coffee' comes from the Kaffa region in Ethiopia, where coffee plants were first discovered.",
+    "Ethiopia is home to more UNESCO World Heritage Sites than any other African country.",
+    "Haile Selassie of Ethiopia is revered as a god by the Rastafari religion, which has millions of followers worldwide.",
+  ],
+  "Turkey": [
+    "Turkey is the only country in the world that spans two continents — Europe and Asia.",
+    "Istanbul is the only city in the world built on two continents.",
+    "The tulip, associated with the Netherlands, actually originated in Turkey and was brought to Europe by Ottoman ambassadors.",
+    "Noah's Ark is said to have landed on Mt. Ararat in Turkey. The mountain is actually visible from Armenia.",
+    "Turkey has more ancient Greek ruins than Greece itself.",
+  ],
+  "Iran": [
+    "Iran is home to one of the world's oldest continuously inhabited cities — Susa (now Shush), occupied for over 6,000 years.",
+    "The Persian Empire created the world's first postal system, paved road network, and human rights declaration.",
+    "Iran has the world's largest underground city — Ouyi, near Saftabad, built as a refuge from Mongol invasions.",
+    "Chess may have originated in India but was Persian society that perfected and popularized it. The words 'checkmate' come from Persian 'Shah mat' (the king is dead).",
+    "Iran produces about 90% of the world's saffron — the world's most expensive spice by weight.",
+  ],
+  "Israel": [
+    "Israel has more museums per capita than any other country in the world.",
+    "Israel is the only country in the world to have revived a dead language as its official national language — Hebrew.",
+    "Israel is the only country where the number of trees has increased over the last century.",
+    "The USB flash drive was invented in Israel in 1999 by Dov Moran.",
+    "Israel has the highest rate of university degrees per capita in the world.",
+  ],
+  "Saudi Arabia": [
+    "Saudi Arabia has no rivers. It is entirely made up of desert and relies entirely on desalination and groundwater.",
+    "Saudi Arabia is one of the few countries with no income tax for individuals.",
+    "Saudi Arabia imports sand from Australia — its desert sand is too fine and round for construction purposes.",
+    "The country contains about 17% of the world's proven petroleum reserves.",
+    "Saudi Arabia was the first country in the world to give a robot citizenship — to Sophia the robot in 2017.",
+  ],
+  "Pakistan": [
+    "Pakistan has the largest irrigation system in the world — the Indus Basin Irrigation System.",
+    "K2, the world's second-highest mountain and most dangerous to climb, is located in Pakistan.",
+    "Pakistan has the youngest Nobel Peace Prize laureate — Malala Yousafzai, who won it at age 17.",
+    "The world's largest salt mine, the Khewra Salt Mine, is in Pakistan. It has been mined for 800 years.",
+    "Pakistan is the only Muslim-majority country to have a Hindu-majority province — parts of Sindh.",
+  ],
+  "Indonesia": [
+    "Indonesia is the world's largest archipelago, with over 17,000 islands — about 6,000 of which are inhabited.",
+    "Indonesia is the world's largest Muslim-majority country, with over 230 million Muslims.",
+    "Indonesia has the world's most volcanoes — around 127 active volcanoes, accounting for 13% of the world's total.",
+    "Komodo dragons, the world's largest living lizards, are found only in Indonesia.",
+    "Indonesia uses the same flag as Monaco — just with slightly different proportions.",
+  ],
+  "Vietnam": [
+    "Vietnam is the world's largest producer and exporter of cashew nuts.",
+    "Vietnam is shaped like a 'S' and is one of the longest countries in the world at 1,650 km from north to south but as narrow as 50 km at its thinnest point.",
+    "The War Remnants Museum in Ho Chi Minh City is the most visited museum in Southeast Asia, attracting over 500,000 visitors a year.",
+    "Vietnamese is a tonal language with 6 different tones, meaning the same word can have 6 completely different meanings depending on how you say it.",
+    "The Vietnamese đồng is one of the world's least valued currencies — $1 USD equals about 25,000 VND.",
+  ],
+  "South Korea": [
+    "South Korea has the world's fastest internet speeds and the highest rate of internet connectivity.",
+    "South Koreans are considered one year old the moment they are born — so a newborn is already 1 in Korean age.",
+    "South Korea has around 85% of its population covered by just 4 cities (Seoul, Busan, Incheon, Daegu).",
+    "The kimchi industry is so important that South Korea has a national kimchi museum.",
+    "South Korea consumes more plastic surgery per capita than any other country in the world.",
+  ],
+  "Poland": [
+    "Poland invented the bulletproof vest, the kerosene lamp, and the oil refinery.",
+    "Marie Curie, the only person to win Nobel Prizes in two different sciences (Physics and Chemistry), was Polish.",
+    "Poland has the largest castle in the world by land area — Malbork Castle, built by the Teutonic Knights.",
+    "The Polish language has 7 grammatical cases and is considered one of the hardest languages in the world to learn.",
+    "Poland regained independence in 1918 after 123 years of being wiped off the map by neighbouring empires.",
+  ],
+  "Ukraine": [
+    "Ukraine is the largest country entirely within Europe.",
+    "Ukraine has the most fertile soil in the world — about 25% of all the world's black soil (chernozem) is in Ukraine.",
+    "The world's first constitution (as a modern document) was written in Ukraine in 1710, by Pylyp Orlyk.",
+    "Ukraine invented one of the most popular search engines — Google co-founder Sergey Brin was born in Russia but most of his family roots are in Ukraine.",
+    "Ukrainians invented the Sony Walkman concept — Ukrainian-born Stefan Kudelski created the Nagra portable audio recorder that inspired it.",
+  ],
+  "Norway": [
+    "Norway has the highest Human Development Index in the world and consistently ranks as the happiest country.",
+    "Norway is so far north that the sun never sets from May to July (midnight sun) in many parts of the country.",
+    "Norway invented the cheese slicer, the aerosol spray can, and the Primus camping stove.",
+    "The Norwegian Sovereign Wealth Fund — built from oil revenue — is the world's largest at over $1.4 trillion.",
+    "Norway introduced salmon sushi to Japan in the 1980s. Eating raw salmon was not traditional in Japanese cuisine before this.",
+  ],
+  "Sweden": [
+    "Sweden gave the world ABBA, IKEA, Spotify, Minecraft, and the adjustable wrench.",
+    "Sweden has one of the lowest imprisonment rates in the world and has actually been closing prisons due to lack of prisoners.",
+    "Swedes have a concept called 'lagom' (just the right amount) that shapes the entire culture around moderation and balance.",
+    "Sweden was neutral in both World Wars — the longest period of peace for any country in Europe.",
+    "More than half of Sweden is covered by forest — Swedes have a legal right to roam freely through any forest or natural land (allemansrätten).",
+  ],
+  "Netherlands": [
+    "The Netherlands is so flat that cycling is the most common form of transportation — there are more bikes than people.",
+    "About 26% of the Netherlands is below sea level — and much of the country would flood if not for an enormous system of dykes and pumps.",
+    "The Dutch are the tallest people in the world on average — Dutch men average 6 feet (183 cm).",
+    "The Netherlands is the world's second-largest food exporter after the United States, despite its small size.",
+    "Amsterdam has more canals than Venice — about 165 canals with over 1,500 bridges.",
+  ],
+  "Portugal": [
+    "Portuguese is the official language of 9 countries on 4 different continents — a legacy of the age of exploration.",
+    "Portugal has the oldest unchanged borders in Europe — they've remained almost exactly the same since 1139 AD.",
+    "Portugal colonised territory covering about 8% of the world, including parts of Africa, Asia, South America, and Oceania.",
+    "Fado music, born in Portugal, was classified as a UNESCO Intangible Cultural Heritage in 2011.",
+    "The world's oldest bookshop still in operation is in Lisbon — the Livraria Bertrand, founded in 1732.",
+  ],
+  "Iraq": [
+    "Iraq (ancient Mesopotamia) was where writing was invented around 3,200 BC by the Sumerians — using clay tablets and cuneiform script.",
+    "Baghdad was the world's most populated city in 900 AD, home to over 1 million people when London had fewer than 20,000.",
+    "The Code of Hammurabi, created in ancient Babylon (Iraq), is one of the first legal documents to establish the principle that 'the punishment should fit the crime'.",
+    "The wheel is believed to have been invented in ancient Mesopotamia (modern Iraq) around 3,500 BC.",
+    "Iraq has the fourth-largest proven oil reserves in the world.",
+  ],
+  "Afghanistan": [
+    "Afghanistan has been invaded by Alexander the Great, Genghis Khan, the Mughal Empire, Britain (3 times), the Soviet Union, and the United States — and resisted or outlasted them all.",
+    "The country is one of the world's largest producers of pomegranates and pistachios.",
+    "Afghanistan's national sport is Buzkashi — a wild horseback game where players fight to drag a goat carcass to a goal.",
+    "The Blue Mosque of Mazar-i-Sharif is legendary for a festival where thousands of white doves gather every spring.",
+    "Afghanistan produces over 80% of the world's opium, which is the basis of heroin.",
+  ],
+  "Kenya": [
+    "Kenya is the world's top marathon nation — Kenyan runners have won the Boston Marathon more than 30 times.",
+    "The Maasai people of Kenya can traditionally be identified by their distinctive red clothing (shukas) and have resisted modernisation for centuries.",
+    "Kenya's Great Rift Valley is the 'cradle of humanity' — more ancient hominid fossils have been found here than anywhere else.",
+    "The Nairobi National Park is the only national park in the world located within a major capital city.",
+    "M-Pesa, launched in Kenya in 2007, was one of the world's first and most successful mobile banking systems — now used by 30 million people.",
+  ],
+};
+
+Object.assign(FACTS, {
+  "Thailand": [
+    "Thailand is the only Southeast Asian country that was never formally colonised by a European power.",
+    "Bangkok's full ceremonial name is one of the longest place names in the world.",
+    "The Thai alphabet was traditionally credited to King Ramkhamhaeng of Sukhothai in the 13th century.",
+    "Ayutthaya was one of the world's largest cities in the 1600s and hosted traders from Europe, China, Japan, Persia and India.",
+    "Thailand changed from absolute monarchy to constitutional monarchy in 1932 without a major civil war.",
+    "The name Thailand means 'land of the free'; before 1939 the country was widely known as Siam.",
+    "Thai cuisine reflects centuries of trade, with Chinese, Indian, Malay and Portuguese influences mixed into local food culture.",
+  ],
+  "Malaysia": [
+    "The Strait of Malacca has been one of the world's most important sea trade routes for centuries.",
+    "The Malacca Sultanate helped spread Islam through the Malay world in the 1400s.",
+    "Malaysia was formed in 1963 from Malaya, Sabah, Sarawak and Singapore; Singapore separated in 1965.",
+    "Kuala Lumpur began as a tin-mining settlement before becoming Malaysia's capital.",
+    "Malaysia is one of only 17 megadiverse countries, with rainforests older than the Amazon.",
+    "The Petronas Twin Towers were the tallest buildings in the world from 1998 to 2004.",
+  ],
+  "Philippines": [
+    "The Philippines is named after King Philip II of Spain.",
+    "It has more than 7,600 islands, making geography a major force in its history and culture.",
+    "The 1896 Philippine Revolution was one of Asia's first modern anti-colonial revolutions.",
+    "The Philippines was under Spanish rule for over 300 years and then under US rule until 1946.",
+    "Jeepneys, a national transport icon, evolved from US military jeeps left after World War II.",
+    "Filipino and English are both official languages, reflecting Austronesian roots and colonial history.",
+  ],
+  "Singapore": [
+    "Singapore went from a low-income port city to one of the world's richest economies within one generation.",
+    "The country is smaller than many world cities but operates one of the busiest ports on Earth.",
+    "Singapore has four official languages: English, Malay, Mandarin and Tamil.",
+    "The name Singapore comes from Sanskrit words often translated as 'Lion City'.",
+    "Singapore's Changi Airport is repeatedly ranked among the world's best airports.",
+    "The city-state has expanded its land area through major land reclamation projects.",
+  ],
+  "Myanmar": [
+    "Bagan once held more than 10,000 Buddhist temples, pagodas and monasteries.",
+    "Myanmar was known internationally as Burma for much of the 20th century.",
+    "The Irrawaddy River has been a central artery of Burmese history, trade and agriculture.",
+    "The country is one of the world's most ethnically diverse, with over 100 officially recognised ethnic groups.",
+    "Myanmar gained independence from Britain in 1948 after Japanese occupation and anti-colonial struggle.",
+  ],
+  "Cambodia": [
+    "Angkor Wat is the largest religious monument in the world.",
+    "The Khmer Empire built huge water-management systems that supported Angkor's population.",
+    "Cambodia's flag is one of the few national flags to feature a building.",
+    "The Khmer Rouge period killed roughly a quarter of Cambodia's population between 1975 and 1979.",
+    "Cambodian classical dance preserves court traditions from the Angkor era.",
+  ],
+  "Laos": [
+    "Laos is the only landlocked country in Southeast Asia.",
+    "Lan Xang, Laos's historic kingdom, means 'Land of a Million Elephants'.",
+    "Laos is one of the most heavily bombed countries per capita in history because of the Secret War.",
+    "The Mekong River shapes Laos's farming, transport, religion and regional connections.",
+    "Luang Prabang is a UNESCO World Heritage city known for Buddhist temples and Lao-French architecture.",
+  ],
+  "Peru": [
+    "Machu Picchu was unknown to most of the outside world until Hiram Bingham publicised it in 1911.",
+    "The Inca built thousands of kilometres of roads across mountains without using wheeled vehicles.",
+    "Peru is one of the birthplaces of potato domestication, with thousands of native varieties.",
+    "Lima was the capital of Spain's South American empire for much of the colonial period.",
+    "The Nazca Lines are giant desert geoglyphs best seen from the air.",
+  ],
+  "Chile": [
+    "Chile is over 4,000 km long but extremely narrow, making it one of the world's most unusual country shapes.",
+    "The Atacama Desert is one of the driest places on Earth and hosts major astronomy observatories.",
+    "Easter Island, or Rapa Nui, is part of Chile despite lying far out in the Pacific.",
+    "Chile's copper mines are among the most important in the world.",
+    "The 1960 Valdivia earthquake in Chile was the strongest earthquake ever recorded.",
+  ],
+  "Colombia": [
+    "Colombia is named after Christopher Columbus, although he never visited the territory.",
+    "It is the only South American country with coastlines on both the Pacific Ocean and Caribbean Sea.",
+    "Colombia is one of the world's most biodiverse countries.",
+    "Bogota sits high in the Andes at about 2,640 meters above sea level.",
+    "Colombia is famous for coffee, emeralds, cumbia and vallenato music.",
+  ],
+  "Morocco": [
+    "Morocco is one of the few African countries with Atlantic and Mediterranean coastlines.",
+    "The University of al-Qarawiyyin in Fez is often described as the world's oldest continually operating university.",
+    "Marrakesh gave Morocco its English name through older European versions of the city's name.",
+    "Moroccan culture blends Amazigh, Arab, African, Andalusian and French influences.",
+    "The Atlas Mountains strongly shape Morocco's climate, trade routes and settlement patterns.",
+  ],
+  "Algeria": [
+    "Algeria is the largest country in Africa by area.",
+    "Most of Algeria's land lies in the Sahara Desert, but most people live near the Mediterranean coast.",
+    "Algeria's war of independence from France was one of the 20th century's most influential anti-colonial wars.",
+    "The ancient city of Timgad is one of the best-preserved Roman sites in North Africa.",
+    "Algeria has major oil and natural gas reserves that shaped its modern economy.",
+  ],
+  "Ghana": [
+    "Ghana was the first sub-Saharan African colony to gain independence, in 1957.",
+    "The modern country took its name from the medieval Ghana Empire, although that empire was farther northwest.",
+    "The Ashanti Empire was famous for gold, military organisation and the Golden Stool symbol of unity.",
+    "Ghana's coastline contains major forts and castles tied to the Atlantic slave trade.",
+    "Kente cloth is one of Ghana's most famous cultural symbols.",
+  ],
+  "Tanzania": [
+    "Tanzania contains Mount Kilimanjaro, Africa's highest mountain.",
+    "The name Tanzania combines Tanganyika and Zanzibar, which united in 1964.",
+    "Olduvai Gorge in Tanzania is one of the world's most important paleoanthropological sites.",
+    "Swahili became a major language because of centuries of Indian Ocean trade.",
+    "Zanzibar was once a global center of the clove trade.",
+  ],
+  "New Zealand": [
+    "New Zealand was the first self-governing country to give women the vote, in 1893.",
+    "The Maori name for New Zealand is Aotearoa, often translated as 'land of the long white cloud'.",
+    "The Treaty of Waitangi remains central to New Zealand politics and Maori rights.",
+    "New Zealand has more sheep than people, although the gap is much smaller than it used to be.",
+    "The country sits on the Pacific Ring of Fire and has frequent earthquakes and volcanoes.",
+  ],
+  "Switzerland": [
+    "Switzerland has four national languages: German, French, Italian and Romansh.",
+    "Swiss neutrality was internationally recognised in 1815.",
+    "The Red Cross was founded in Geneva in 1863.",
+    "Switzerland uses direct democracy heavily, with frequent referendums.",
+    "The Swiss Alps strongly shaped the country's defense, transport and identity.",
+  ],
+  "Austria": [
+    "Vienna was the capital of the Habsburg Empire for centuries.",
+    "Austria-Hungary was one of Europe's major powers until it collapsed after World War I.",
+    "The assassination of Archduke Franz Ferdinand, heir to Austria-Hungary, triggered World War I.",
+    "Austria declared permanent neutrality in 1955 after Allied occupation ended.",
+    "Vienna is strongly associated with classical composers such as Mozart, Beethoven and Schubert.",
+  ],
+  "Denmark": [
+    "Denmark has one of the world's oldest continuous monarchies.",
+    "The Bluetooth wireless standard is named after Danish king Harald Bluetooth.",
+    "Denmark once ruled Norway, Iceland, Greenland and parts of Sweden through the Kalmar Union and later unions.",
+    "Copenhagen's harbour has become clean enough for public swimming.",
+    "Denmark is often ranked among the world's happiest countries.",
+  ],
+  "Finland": [
+    "Finland has around 188,000 lakes, earning it the nickname 'Land of a Thousand Lakes'.",
+    "The Finnish language is not Indo-European; it is related to Estonian and more distantly to Hungarian.",
+    "Finland resisted the Soviet Union in the Winter War despite being heavily outnumbered.",
+    "Sauna is central to Finnish culture, with millions of saunas across the country.",
+    "Finland joined NATO in 2023 after decades of military non-alignment.",
+  ],
+  "Belgium": [
+    "Belgium has three official languages: Dutch, French and German.",
+    "Brussels hosts major institutions of the European Union and NATO.",
+    "Belgium became independent from the Netherlands in 1830.",
+    "The Congo Free State under King Leopold II is one of Belgium's darkest historical legacies.",
+    "Belgium is famous for comics, waffles, chocolate and a large variety of beers.",
+  ],
+  "Czechia": [
+    "Prague's Charles University, founded in 1348, is one of Europe's oldest universities.",
+    "The word 'robot' was popularised by Czech writer Karel Capek's 1920 play R.U.R.",
+    "The Velvet Revolution peacefully ended communist rule in Czechoslovakia in 1989.",
+    "Czechia has one of the highest beer consumptions per capita in the world.",
+    "Czechoslovakia peacefully split into Czechia and Slovakia in 1993.",
+  ],
+});
+
+// ═══════════════════════════════════════════════════════════
+//  UTILITY
+// ═══════════════════════════════════════════════════════════
+function normalizeCountryName(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^the\s+/, '')
+    .replace(/[’']/g, '')
+    .replace(/&/g, 'and')
+    .replace(/\s+/g, ' ');
+}
+
+function lookupDB(name, feat = null) {
+  const names = [
+    name,
+    feat?.properties?.NAME,
+    feat?.properties?.NAME_LONG,
+    feat?.properties?.ADMIN,
+    feat?.properties?.SOVEREIGNT,
+    feat?.properties?.FORMAL_EN,
+    feat?.properties?.BRK_NAME,
+  ].filter(Boolean);
+
+  for (const candidate of names) {
+    if (DB[candidate]) return DB[candidate];
+  }
+
+  const normalizedNames = names.map(normalizeCountryName);
+  for (const k of Object.keys(DB)) {
+    if (normalizedNames.includes(normalizeCountryName(k))) return DB[k];
+  }
+  return null;
+}
+
+function countryFlagFromIso(code) {
+  if (!code || !/^[A-Z]{2}$/.test(code)) return '🌐';
+  return [...code].map(ch => String.fromCodePoint(127397 + ch.charCodeAt(0))).join('');
+}
+
+function featureCountryName(feat) {
+  return feat.properties?.NAME_LONG ||
+    feat.properties?.ADMIN ||
+    feat.properties?.NAME_EN ||
+    feat.properties?.NAME ||
+    'Unknown Country';
+}
+
+function featureRegion(feat) {
+  return feat.properties?.SUBREGION ||
+    feat.properties?.REGION_UN ||
+    feat.properties?.CONTINENT ||
+    'the world';
+}
+
+function colonialEraText(name, continent, region) {
+  const c = (continent || '').toLowerCase();
+  if (c.includes('europe')) {
+    return `${name}'s modern borders and institutions were shaped by dynastic politics, religious change, wars, treaties, and nation-building across ${region}.`;
+  }
+  if (c.includes('asia')) {
+    return `${name}'s modern history was shaped by regional kingdoms, maritime and overland trade, imperial pressure, reform movements, and anti-colonial politics.`;
+  }
+  if (c.includes('africa')) {
+    return `${name}'s modern borders were strongly affected by African kingdoms, long-distance trade, European imperialism, and independence movements.`;
+  }
+  if (c.includes('south america') || c.includes('north america')) {
+    return `${name}'s modern history was shaped by Indigenous societies, Atlantic-world contact, colonisation, independence struggles, and state-building.`;
+  }
+  if (c.includes('oceania')) {
+    return `${name}'s modern history was shaped by Pacific navigation, Indigenous societies, European contact, colonial administration, and constitutional change.`;
+  }
+  return `${name}'s modern borders and institutions were shaped by local societies, regional powers, external empires, and state-building movements.`;
+}
+
+function buildFallbackHistory(feat) {
+  const name = featureCountryName(feat);
+  const region = featureRegion(feat);
+  const continent = feat.properties?.CONTINENT || region;
+  const iso2 = feat.properties?.ISO_A2 || feat.properties?.WB_A2;
+  const sovereign = feat.properties?.SOVEREIGNT && feat.properties.SOVEREIGNT !== name
+    ? ` · ${feat.properties.SOVEREIGNT}`
+    : '';
+
+  return {
+    flag: countryFlagFromIso(iso2),
+    sub: `${region}${sovereign} · Auto history overview`,
+    generated: true,
+    events: [
+      {
+        yr: 'Prehistory',
+        t: 'Early Settlement',
+        d: `People lived in and moved through the land that is now ${name} long before modern borders, building local cultures, languages and survival systems.`
+      },
+      {
+        yr: 'Ancient–Medieval',
+        t: 'Local Societies & Regional Networks',
+        d: `${name}'s communities developed through farming, trade, migration, belief systems and political networks connected to ${region}.`
+      },
+      {
+        yr: '1500s–1900s',
+        t: 'Empires, Trade & Border-Making',
+        d: colonialEraText(name, continent, region)
+      },
+      {
+        yr: '20th century',
+        t: 'Modern Statehood',
+        d: `${name} entered the modern international system through independence, constitutional change, federation, decolonisation, or formal recognition of its present political status.`
+      },
+      {
+        yr: '21st century',
+        t: 'Contemporary Era',
+        d: `Today ${name} continues to develop its economy, institutions, identity and global relationships while carrying the legacy of its deeper history.`
+      },
+    ]
+  };
+}
+
+function buildCountryHistory(feat) {
+  return lookupDB(featureCountryName(feat), feat) || buildFallbackHistory(feat);
+}
+
+const wikiHistoryCache = new Map();
+
+const COUNTRY_HISTORY_ALIASES = {
+  "bahamas": "History of the Bahamas",
+  "dem. rep. korea": "History of North Korea",
+  "brunei darussalam": "History of Brunei",
+  "swaziland": "History of Eswatini",
+  "cote divoire": "History of Ivory Coast",
+  "côte divoire": "History of Ivory Coast",
+  "the gambia": "History of the Gambia",
+  "macedonia": "History of North Macedonia",
+  "slovakia": "History of Slovakia",
+  "republic of the congo": "History of the Republic of the Congo",
+  "democratic republic of the congo": "History of the Democratic Republic of the Congo",
+  "northern cyprus": "History of Northern Cyprus",
+  "somaliland": "History of Somaliland",
+  "western sahara": "History of Western Sahara",
+  "timor-leste": "History of East Timor",
+  "united arab emirates": "History of the United Arab Emirates",
+  "antigua and barbuda": "History of Antigua and Barbuda",
+  "bosnia and herz.": "History of Bosnia and Herzegovina",
+  "bosnia and herzegovina": "History of Bosnia and Herzegovina",
+  "central african rep.": "History of the Central African Republic",
+  "central african republic": "History of the Central African Republic",
+  "dominican rep.": "History of the Dominican Republic",
+  "dominican republic": "History of the Dominican Republic",
+  "eq. guinea": "History of Equatorial Guinea",
+  "equatorial guinea": "History of Equatorial Guinea",
+  "guinea-bissau": "History of Guinea-Bissau",
+  "papua new guinea": "History of Papua New Guinea",
+  "s. sudan": "History of South Sudan",
+  "south sudan": "History of South Sudan",
+  "solomon islands": "History of Solomon Islands",
+  "trinidad and tobago": "History of Trinidad and Tobago",
+};
+
+function wikiTitle(value) {
+  return encodeURIComponent(String(value || '').trim().replace(/\s+/g, '_'));
+}
+
+function historySearchTerms(feat) {
+  const name = featureCountryName(feat);
+  const aliases = [
+    name,
+    feat.properties?.NAME,
+    feat.properties?.NAME_LONG,
+    feat.properties?.ADMIN,
+    feat.properties?.SOVEREIGNT,
+  ]
+    .map(normalizeCountryName)
+    .map(key => COUNTRY_HISTORY_ALIASES[key])
+    .filter(Boolean);
+
+  return [
+    ...aliases,
+    `History of ${name}`,
+    `History of ${feat.properties?.ADMIN}`,
+    `History of ${feat.properties?.SOVEREIGNT}`,
+    name,
+  ].filter(Boolean);
+}
+
+function splitHistoryExtract(extract) {
+  return String(extract || '')
+    .replace(/\s+/g, ' ')
+    .split(/(?<=[.!?])\s+/)
+    .map(sentence => sentence.trim())
+    .filter(sentence => sentence.length > 55)
+    .slice(0, 5);
+}
+
+async function fetchWikipediaSummary(term) {
+  const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${wikiTitle(term)}`;
+  const response = await fetch(url);
+  if (!response.ok) return null;
+  const data = await response.json();
+  if (data.type === 'disambiguation' || !data.extract) return null;
+  return data;
+}
+
+async function searchWikipediaHistoryTitle(term) {
+  const params = new URLSearchParams({
+    action: 'query',
+    list: 'search',
+    srsearch: term,
+    srlimit: '5',
+    format: 'json',
+    origin: '*',
+  });
+  const response = await fetch(`https://en.wikipedia.org/w/api.php?${params}`);
+  if (!response.ok) return null;
+  const data = await response.json();
+  const results = data?.query?.search || [];
+  const preferred = results.find(item => /^History of /i.test(item.title)) || results[0];
+  return preferred?.title || null;
+}
+
+async function fetchHistoryOverview(feat) {
+  const name = featureCountryName(feat);
+  const cacheKey = normalizeCountryName(name);
+  if (wikiHistoryCache.has(cacheKey)) return wikiHistoryCache.get(cacheKey);
+
+  const terms = [...new Set(historySearchTerms(feat))];
+  for (const term of terms) {
+    try {
+      let summary = await fetchWikipediaSummary(term);
+      if (!summary) {
+        const searchedTitle = await searchWikipediaHistoryTitle(term);
+        if (searchedTitle) summary = await fetchWikipediaSummary(searchedTitle);
+      }
+      const sentences = splitHistoryExtract(summary?.extract);
+      if (!summary || !sentences.length) continue;
+
+      const overview = {
+        flag: countryFlagFromIso(feat.properties?.ISO_A2 || feat.properties?.WB_A2),
+        sub: `${featureRegion(feat)} · Wikipedia history overview`,
+        generated: false,
+        events: sentences.map((sentence, idx) => ({
+          yr: idx === 0 ? 'Overview' : `Part ${idx + 1}`,
+          t: idx === 0 ? (summary.title || `History of ${name}`) : 'Historical Context',
+          d: sentence
+        })),
+        sourceUrl: summary.content_urls?.desktop?.page || null
+      };
+
+      wikiHistoryCache.set(cacheKey, overview);
+      return overview;
+    } catch (error) {
+      console.warn('History summary fetch failed:', term, error);
+    }
+  }
+
+  wikiHistoryCache.set(cacheKey, null);
+  return null;
+}
+
+function buildFallbackFacts(feat) {
+  const name = featureCountryName(feat);
+  const region = featureRegion(feat);
+  const continent = feat.properties?.CONTINENT || region;
+  const sovereign = feat.properties?.SOVEREIGNT;
+  const economy = feat.properties?.ECONOMY;
+  const income = feat.properties?.INCOME_GRP;
+
+  return [
+    `${name} sits in ${region}, so its history is tied to wider ${continent} patterns of migration, trade, religion and political change.`,
+    `The borders shown for ${name} are modern, but people lived in this area long before today's country names existed.`,
+    `${name}'s food, language, music and architecture often preserve clues from older trade routes, migrations and neighboring cultures.`,
+    `Many important events in ${name}'s past were local, not just national: cities, ports, rivers, mountains and borderlands often shaped power.`,
+    `${name}'s modern government and identity grew from older communities, colonial or imperial pressures, independence movements, and constitutional change.`,
+    `Looking at ${name} on a globe helps explain its history: nearby seas, mountains, deserts or neighbors often affected trade and defense.`,
+    sovereign && sovereign !== name
+      ? `${name} is connected politically with ${sovereign}, which is why maps and historical records may name it differently.`
+      : `${name} appears as a sovereign country or mapped political unit in the Natural Earth dataset used by this globe.`,
+    economy
+      ? `${name}'s map metadata classifies its economy as "${economy}", a reminder that geography, resources and politics still shape development.`
+      : `${name}'s economy and society have changed through waves of agriculture, trade, industrialisation, migration and globalisation.`,
+    income
+      ? `${name}'s income grouping is listed as "${income}", but that broad label hides big differences between regions and communities.`
+      : `${name}'s present-day challenges and strengths are easier to understand when paired with its deeper historical timeline.`,
+  ].filter(Boolean);
+}
+
+function lookupFacts(name, feat = null) {
+  const names = [
+    name,
+    feat?.properties?.NAME,
+    feat?.properties?.NAME_LONG,
+    feat?.properties?.ADMIN,
+    feat?.properties?.SOVEREIGNT,
+  ].filter(Boolean);
+
+  for (const candidate of names) {
+    if (FACTS[candidate]?.length) return FACTS[candidate];
+  }
+
+  const normalizedNames = names.map(normalizeCountryName);
+  for (const k of Object.keys(FACTS)) {
+    if (normalizedNames.includes(normalizeCountryName(k))) return FACTS[k];
+  }
+
+  return feat ? buildFallbackFacts(feat) : [];
+}
+
+function shuffledIndices(length) {
+  const indices = Array.from({ length }, (_, idx) => idx);
+  for (let i = indices.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+  return indices;
+}
+
+function parseYear(yr) {
+  const m = String(yr).match(/-?\d+/);
+  return m ? parseInt(m[0]) : null;
+}
+
+// ═══════════════════════════════════════════════════════════
+//  STARS (2D Canvas Background)
+// ═══════════════════════════════════════════════════════════
+(function () {
+  const c = document.getElementById('stars');
+  const x = c.getContext('2d');
+  let stars = [];
+
+  function resize() { c.width = innerWidth; c.height = innerHeight; }
+  function init(n) {
+    stars = Array.from({length: n}, () => ({
+      px: Math.random() * c.width,
+      py: Math.random() * c.height,
+      r:  Math.random() * 1.2 + 0.2,
+      a:  Math.random(),
+      sp: Math.random() * 0.007 + 0.002,
+      d:  Math.random() > .5 ? 1 : -1
+    }));
+  }
+  function draw() {
+    x.clearRect(0, 0, c.width, c.height);
+    for (const s of stars) {
+      s.a += s.sp * s.d;
+      if (s.a >= 1) { s.a = 1; s.d = -1; }
+      if (s.a <= 0) { s.a = 0; s.d = 1; }
+      x.beginPath();
+      x.arc(s.px, s.py, s.r, 0, Math.PI * 2);
+      x.fillStyle = `rgba(190,215,255,${s.a})`;
+      x.fill();
+    }
+    requestAnimationFrame(draw);
+  }
+  resize(); init(300); draw();
+  window.addEventListener('resize', () => { resize(); init(300); });
+})();
+
+// ═══════════════════════════════════════════════════════════
+//  GLOBE (WebGL via Globe.gl)
+// ═══════════════════════════════════════════════════════════
+let selected = null;
+let hovered = null;
+let countryList = [];
+let autoRotateTween = null;
+const GLOBE_AUTO_ROTATE_SPEED = 0.38;
+
+// Initialize Globe.gl
+const myGlobe = Globe()(document.getElementById('globeViz'))
+  .width(window.innerWidth)
+  .height(window.innerHeight)
+  .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-dark.jpg')
+  .backgroundColor('rgba(2,8,20,1)') // Dark solid — avoids WebGL alpha issues with file://
+  .showAtmosphere(true)
+  .atmosphereColor('#4fc3f7')
+  .atmosphereAltitude(0.15)
+  .polygonsTransitionDuration(280)
+  
+  // Custom Polygon Highlighting & Extrusion
+  .polygonAltitude(feat => {
+    if (feat === selected) return 0.04;
+    if (feat === hovered) return 0.025;
+    return 0.006;
+  })
+  .polygonCapColor(feat => {
+    if (feat === selected) return 'rgba(255, 208, 96, 0.55)';
+    if (feat === hovered) return 'rgba(79, 195, 247, 0.38)';
+    return 'rgba(79, 195, 247, 0.08)';
+  })
+  .polygonSideColor(feat => {
+    if (feat === selected) return 'rgba(255, 208, 96, 0.18)';
+    if (feat === hovered) return 'rgba(79, 195, 247, 0.18)';
+    return 'rgba(79, 195, 247, 0.02)';
+  })
+  .polygonStrokeColor(feat => {
+    if (feat === selected) return 'rgba(255, 208, 96, 0.95)';
+    if (feat === hovered) return 'rgba(79, 195, 247, 0.85)';
+    return 'rgba(79, 195, 247, 0.28)';
+  })
+  .polygonLabel(feat => {
+    const name = featureCountryName(feat);
+    const data = buildCountryHistory(feat);
+    return `
+      <div style="display:flex;align-items:center;gap:6px">
+        <span>${data ? data.flag : '🌐'}</span>
+        <strong>${name}</strong>
+      </div>
+    `;
+  })
+  .onPolygonHover(feat => {
+    if (hovered === feat) return;
+    hovered = feat;
+    // Set custom grab/pointer cursor
+    document.getElementById('globeViz').style.cursor = feat ? 'pointer' : 'grab';
+    refreshGlobe();
+  })
+  .onPolygonClick(feat => {
+    if (feat) {
+      if (quizActive) { checkQuizAnswer(feat); }
+      else { selectCountry(feat); }
+    } else {
+      if (!quizActive) deselectCountry();
+    }
+  })
+  .onGlobeClick(() => {
+    if (!quizActive) deselectCountry();
+  });
+
+function refreshGlobe() {
+  myGlobe
+    .polygonCapColor(myGlobe.polygonCapColor())
+    .polygonSideColor(myGlobe.polygonSideColor())
+    .polygonStrokeColor(myGlobe.polygonStrokeColor())
+    .polygonAltitude(myGlobe.polygonAltitude());
+}
+
+function setAutoRotateSmooth(enabled) {
+  const controls = myGlobe.controls();
+  const startSpeed = controls.autoRotateSpeed || 0;
+  const endSpeed = enabled ? GLOBE_AUTO_ROTATE_SPEED : 0;
+  const duration = 420;
+  const startTime = performance.now();
+
+  controls.autoRotate = true;
+  if (autoRotateTween) cancelAnimationFrame(autoRotateTween);
+
+  function easeOutCubic(t) {
+    return 1 - Math.pow(1 - t, 3);
+  }
+
+  function step(now) {
+    const progress = Math.min((now - startTime) / duration, 1);
+    controls.autoRotateSpeed = startSpeed + (endSpeed - startSpeed) * easeOutCubic(progress);
+
+    if (progress < 1) {
+      autoRotateTween = requestAnimationFrame(step);
+      return;
+    }
+
+    controls.autoRotateSpeed = endSpeed;
+    controls.autoRotate = enabled;
+    autoRotateTween = null;
+  }
+
+  autoRotateTween = requestAnimationFrame(step);
+}
+
+function selectCountry(feat) {
+  selected = feat;
+  
+  setAutoRotateSmooth(false);
+  
+  // Fly to country centroid
+  const centroid = d3.geoCentroid(feat);
+  myGlobe.pointOfView({ lat: centroid[1], lng: centroid[0], altitude: 1.8 }, 1500);
+  
+  openPanel(feat);
+  sfx.playCountrySelect();
+  refreshGlobe();
+}
+
+function deselectCountry() {
+  selected = null;
+  closePanel();
+  sfx.playClick();
+  
+  setAutoRotateSmooth(true);
+  
+  refreshGlobe();
+}
+
+// Initialise controls inside onGlobeReady
+myGlobe.onGlobeReady(() => {
+  const controls = myGlobe.controls();
+  controls.autoRotate = true;
+  controls.autoRotateSpeed = GLOBE_AUTO_ROTATE_SPEED;
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.085;
+  controls.rotateSpeed = 0.42;
+  controls.zoomSpeed = 0.55;
+  controls.panSpeed = 0.45;
+  controls.minDistance = 210;
+  controls.maxDistance = 520;
+
+  const renderer = myGlobe.renderer && myGlobe.renderer();
+  if (renderer) {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+  }
+});
+
+// Responsive resize
+let resizeFrame = null;
+window.addEventListener('resize', () => {
+  if (resizeFrame) cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(() => {
+    myGlobe.width(window.innerWidth).height(window.innerHeight);
+    resizeFrame = null;
+  });
+});
+
+// ═══════════════════════════════════════════════════════════
+//  TIMELINE PANEL
+// ═══════════════════════════════════════════════════════════
+const panel  = document.getElementById('panel');
+const pf = document.getElementById('pf');
+const pn = document.getElementById('pn');
+const ps = document.getElementById('ps');
+const se = document.getElementById('se');
+const ss = document.getElementById('ss');
+const sr2 = document.getElementById('sr2');
+const tbody = document.getElementById('tbody');
+
+function renderTimelineData(data) {
+  pf.textContent = data.flag;
+  ps.textContent = data.sub;
+  se.textContent = data.events.length;
+  const years = data.events.map(e => parseYear(e.yr)).filter(y => y !== null);
+  ss.textContent = years.length > 1 ? `${Math.max(...years) - Math.min(...years)} yrs` : 'overview';
+  sr2.textContent = data.events[0]?.yr || '—';
+  tbody.innerHTML = data.events.map(ev => `
+    <div class="tev">
+      <div class="tdot"></div>
+      <div class="tcard">
+        <div class="tyr">${ev.yr}</div>
+        <div class="ttl">${ev.t}</div>
+        <div class="tdsc">${ev.d}</div>
+      </div>
+    </div>`).join('');
+}
+
+function openPanel(feat) {
+  const name = featureCountryName(feat);
+  const data = buildCountryHistory(feat);
+  const facts = lookupFacts(name, feat);
+
+  pn.textContent = name;
+
+  renderTimelineData(data);
+
+  document.getElementById('tscroll').scrollTop = 0;
+  // Reset fun fact card whenever a new country opens
+  document.getElementById('fact-card').classList.remove('visible');
+  const factBtn = document.getElementById('fact-btn');
+  factBtn.style.display = facts.length ? 'flex' : 'none';
+  factBtn.dataset.country = name;
+  factBtn.dataset.facts = JSON.stringify(facts);
+  factBtn.dataset.order = JSON.stringify(shuffledIndices(facts.length));
+  factBtn.dataset.cursor = '0';
+  panel.classList.add('open');
+  sfx.playSweep();
+
+  if (data.generated) {
+    const selectedFeature = feat;
+    const loadingNote = document.createElement('div');
+    loadingNote.className = 'tev';
+    loadingNote.innerHTML = `
+      <div class="tdot"></div>
+      <div class="tcard">
+        <div class="tyr">Loading</div>
+        <div class="ttl">Searching for deeper history</div>
+        <div class="tdsc">Looking for a country-specific historical overview...</div>
+      </div>`;
+    tbody.appendChild(loadingNote);
+
+    fetchHistoryOverview(feat).then(history => {
+      if (!history || selected !== selectedFeature || !panel.classList.contains('open')) return;
+      renderTimelineData(history);
+      if (history.sourceUrl) {
+        const source = document.createElement('div');
+        source.className = 'tev';
+        source.innerHTML = `
+          <div class="tdot"></div>
+          <div class="tcard">
+            <div class="tyr">Source</div>
+            <div class="ttl">Wikipedia summary</div>
+            <div class="tdsc">${history.sourceUrl}</div>
+          </div>`;
+        tbody.appendChild(source);
+      }
+    });
+  }
+}
+
+function closePanel() { 
+  panel.classList.remove('open');
+  sfx.playSweep();
+}
+
+document.getElementById('cbtn').addEventListener('click', deselectCountry);
+
+// ── Fun Fact Button Logic ───────────────────────────────────
+const factBtn  = document.getElementById('fact-btn');
+const factCard = document.getElementById('fact-card');
+const factText = document.getElementById('fact-text');
+const factCounter = document.getElementById('fact-counter');
+
+factBtn.addEventListener('click', () => {
+  const facts = JSON.parse(factBtn.dataset.facts || '[]');
+  if (!facts || !facts.length) return;
+
+  let order = JSON.parse(factBtn.dataset.order || '[]');
+  let cursor = parseInt(factBtn.dataset.cursor || '0', 10);
+  if (!order.length || cursor >= order.length) {
+    order = shuffledIndices(facts.length);
+    cursor = 0;
+  }
+
+  const idx = order[cursor];
+  cursor += 1;
+  factBtn.dataset.order = JSON.stringify(order);
+  factBtn.dataset.cursor = String(cursor);
+
+  // Animate card out then in
+  factCard.classList.remove('visible');
+  void factCard.offsetWidth; // trigger reflow to re-run animation
+  factCard.classList.add('visible');
+  factText.textContent = facts[idx];
+  factCounter.textContent = `Random fact ${cursor} of ${facts.length}  ·  click for more`;
+  if (cursor >= facts.length) factCounter.textContent = `Random fact ${cursor} of ${facts.length}  ·  reshuffle next`;
+});
+
+// ═══════════════════════════════════════════════════════════
+//  SEARCHBAR WITH KEYBOARD NAVIGATION
+// ═══════════════════════════════════════════════════════════
+const sinput = document.getElementById('search-input');
+const sresults = document.getElementById('search-results');
+let activeIndex = -1;
+
+sinput.addEventListener('input', () => {
+  const q = sinput.value.trim().toLowerCase();
+  activeIndex = -1;
+  if (q.length < 2) { sresults.style.display = 'none'; return; }
+
+  const matches = countryList
+    .filter(c => c.name.toLowerCase().includes(q))
+    .slice(0, 9);
+
+  if (!matches.length) { sresults.style.display = 'none'; return; }
+
+  sresults.innerHTML = matches.map((c, idx) => {
+    const data = buildCountryHistory(c.feature);
+    return `<div class="sr" data-idx="${idx}">${data ? data.flag + '&nbsp; ' : '🌐&nbsp; '}${c.name}</div>`;
+  }).join('');
+  sresults.style.display = 'block';
+  sresults.matches = matches; // Store matches directly
+});
+
+sresults.addEventListener('click', e => {
+  const item = e.target.closest('.sr');
+  if (!item) return;
+  const idx = parseInt(item.dataset.idx);
+  const match = sresults.matches?.[idx];
+  if (!match) return;
+  
+  sinput.value = match.name;
+  sresults.style.display = 'none';
+  sinput.blur();
+  selectCountry(match.feature);
+});
+
+document.addEventListener('click', e => {
+  if (!document.getElementById('search-wrap').contains(e.target)) {
+    sresults.style.display = 'none';
+  }
+});
+
+sinput.addEventListener('keydown', e => {
+  const items = sresults.querySelectorAll('.sr');
+  if (!items.length) return;
+
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    activeIndex = (activeIndex + 1) % items.length;
+    updateActiveItem(items);
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    activeIndex = (activeIndex - 1 + items.length) % items.length;
+    updateActiveItem(items);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (activeIndex >= 0 && activeIndex < items.length) {
+      items[activeIndex].click();
+    } else if (items.length > 0) {
+      items[0].click();
+    }
+  } else if (e.key === 'Escape') {
+    sresults.style.display = 'none';
+    sinput.blur();
+  }
+});
+
+function updateActiveItem(items) {
+  sfx.playClick();
+  items.forEach((item, idx) => {
+    if (idx === activeIndex) {
+      item.classList.add('active');
+      item.scrollIntoView({ block: 'nearest' });
+    } else {
+      item.classList.remove('active');
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  QUIZ CLUES DATABASE
+// ═══════════════════════════════════════════════════════════
+const QUIZ_CLUES = [
+  {country:"United States of America", clue:"In 1969, astronauts from this nation were the first to walk on the Moon. Its 1787 Constitution became the model for modern democracies worldwide.", hint:"🌎 North America"},
+  {country:"United Kingdom", clue:"The world's shortest war (38 minutes) involved this island nation. It also invented the steam engine, the World Wide Web, and once ruled an empire covering a quarter of Earth.", hint:"🌍 Western Europe"},
+  {country:"France", clue:"Its iron tower, built in 1889 and meant to be demolished, now welcomes 7 million visitors a year. Its Revolution gave the world 'liberté, égalité, fraternité'.", hint:"🌍 Western Europe"},
+  {country:"Germany", clue:"Martin Luther triggered a continent-wide religious revolution here in 1517. This country also gave the world the printing press and the gummy bear.", hint:"🌍 Central Europe"},
+  {country:"Russia", clue:"This country launched the first satellite into space in 1957, spans 11 time zones, and contains a lake holding 20% of Earth's fresh surface water.", hint:"🌍🌏 Eurasia"},
+  {country:"China", clue:"This civilisation invented paper, gunpowder, the compass, and printing — four of humanity's most transformative innovations. It has the world's largest standing military today.", hint:"🌏 East Asia"},
+  {country:"Japan", clue:"This island nation's oldest company was founded in 578 AD and ran for 1,400 years. It has more vending machines per capita than anywhere else on Earth.", hint:"🌏 East Asia"},
+  {country:"India", clue:"The number zero and chess were both invented here. Its independence leader walked 240 miles just to challenge a salt tax without firing a single shot.", hint:"🌏 South Asia"},
+  {country:"Egypt", clue:"Its great stone monuments were already 2,500 years old when Cleopatra was alive. This civilisation kept cats so sacred that killing one — even accidentally — was punishable by death.", hint:"🌍 North Africa"},
+  {country:"Brazil", clue:"This country contains 20% of the world's oxygen-producing rainforest and has lifted the FIFA World Cup trophy more times than any other nation — five times in total.", hint:"🌎 South America"},
+  {country:"Italy", clue:"The world's first university opened here in 1088 AD. This country is surrounded by two micro-nations and has more UNESCO World Heritage Sites than anywhere else on Earth.", hint:"🌍 Southern Europe"},
+  {country:"Greece", clue:"Democracy, philosophy, the Olympics, and the word 'alphabet' all originated here. Its ruins are so numerous it has more archaeological museums than any nation on Earth.", hint:"🌍 Southern Europe"},
+  {country:"Spain", clue:"This country's explorer sailed west in 1492 looking for Asia and accidentally found an entirely unknown continent. It also holds the world's oldest restaurant, open since 1725.", hint:"🌍 Iberian Peninsula"},
+  {country:"Australia", clue:"This continent-country has more venomous snakes than anywhere else and over 10,000 beaches. It chose coat-of-arms animals specifically because neither can walk backwards.", hint:"🌏 Oceania"},
+  {country:"Canada", clue:"This country invented basketball and the Hawaiian pizza. It has more lakes than the entire rest of the world combined and is the second-largest country by area.", hint:"🌎 North America"},
+  {country:"Mexico", clue:"This country gave the world chocolate, chilli peppers, and corn. Its ancient capital was bigger than London or Paris in 1500 AD — and its modern capital is slowly sinking at 10 cm per year.", hint:"🌎 North America"},
+  {country:"Argentina", clue:"Buenos Aires has more psychoanalysts per capita than any city on Earth. The largest land animals ever discovered as fossils were unearthed in this country's Patagonia region.", hint:"🌎 South America"},
+  {country:"South Africa", clue:"This is the only country to have voluntarily dismantled its own nuclear arsenal. It has 11 official languages and released its most famous political prisoner in 1990 after 27 years.", hint:"🌍 Southern Africa"},
+  {country:"Nigeria", clue:"This country's film industry produces more movies per year than Hollywood. It has over 500 spoken languages and is projected to host the world's most populous city by 2100.", hint:"🌍 West Africa"},
+  {country:"Ethiopia", clue:"Coffee was first discovered in this country. It operates on a calendar 7–8 years behind the rest of the world and is the only African nation to have resisted European colonisation.", hint:"🌍 East Africa"},
+  {country:"Turkey", clue:"This is the only country built across two continents. The tulip — which the Dutch are famous for — actually originated here and was brought to Europe by Ottoman ambassadors.", hint:"🌍🌏 Eurasia"},
+  {country:"Iran", clue:"The Persian Empire that arose here created the world's first postal system. The word 'checkmate' in chess comes from the Persian phrase 'Shah mat' meaning 'the king is dead'.", hint:"🌏 Middle East"},
+  {country:"Israel", clue:"This tiny nation is the only one in history to have revived an ancient dead language as its official tongue. The USB flash drive was also invented here in 1999.", hint:"🌏 Middle East"},
+  {country:"Saudi Arabia", clue:"Despite sitting atop a sea of oil, this country imports sand from Australia — its own desert sand is too smooth for construction. It has absolutely no rivers at all.", hint:"🌏 Arabian Peninsula"},
+  {country:"Pakistan", clue:"This country is home to K2, the world's deadliest mountain, and the world's largest salt mine (mined for 800 years). Its youngest Nobel Prize winner was just 17 years old.", hint:"🌏 South Asia"},
+  {country:"Indonesia", clue:"This nation has more islands than any other country — over 17,000 of them. It also has more active volcanoes than any nation and is the only home of the Komodo dragon.", hint:"🌏 Southeast Asia"},
+  {country:"Vietnam", clue:"This S-shaped country is the world's top producer of cashew nuts and is so narrow at its waist it's only 50 km wide. A superpower invaded it in the 1960s — and eventually withdrew.", hint:"🌏 Southeast Asia"},
+  {country:"South Korea", clue:"This country has the world's fastest internet and a unique age system where everyone is already 1 at birth. Its entertainment wave — K-pop, K-drama — now dominates global pop culture.", hint:"🌏 East Asia"},
+  {country:"Poland", clue:"This country invented the bulletproof vest and the kerosene lamp. It also produced the only person in history to win Nobel Prizes in two entirely different sciences.", hint:"🌍 Central Europe"},
+  {country:"Ukraine", clue:"This is the largest country located entirely within Europe. It contains about 25% of the world's most fertile black soil — and suffered one of history's worst engineered famines in 1932.", hint:"🌍 Eastern Europe"},
+  {country:"Norway", clue:"This country introduced salmon sushi to Japan in the 1980s — the Japanese didn't eat raw salmon before that. Its oil fund is the world's largest sovereign wealth fund at $1.4 trillion.", hint:"🌍 Northern Europe"},
+  {country:"Sweden", clue:"This country gave the world IKEA, Spotify, Minecraft, ABBA, and the adjustable wrench. It has been continuously at peace for over 200 years — the longest of any major European nation.", hint:"🌍 Northern Europe"},
+  {country:"Netherlands", clue:"This country has more bicycles than people and more canals than Venice. About 26% of its land sits below sea level, protected only by one of the most complex engineering systems on Earth.", hint:"🌍 Western Europe"},
+  {country:"Portugal", clue:"This small nation's explorers once reached India, Brazil, Japan, and Africa, creating the first truly global trading network. Its borders have barely changed since 1139 AD.", hint:"🌍 Iberian Peninsula"},
+  {country:"Iraq", clue:"Writing, the wheel, and the first cities were all invented in this ancient land between two rivers. Its former capital was the world's most populous city in 900 AD with over 1 million people.", hint:"🌏 Middle East"},
+  {country:"Afghanistan", clue:"Alexander the Great, Genghis Khan, the British Empire, the Soviet Union, and the United States all tried to conquer this mountainous land — and all eventually left defeated.", hint:"🌏 Central Asia"},
+  {country:"Kenya", clue:"The world's oldest known tools — 3.3 million years old — were found here. This country is the undisputed world marathon capital and has the only national park inside a major capital city.", hint:"🌍 East Africa"},
+];
+
+// ═══════════════════════════════════════════════════════════
+//  LEADERBOARD DATA
+// ═══════════════════════════════════════════════════════════
+const LEADERBOARD = {
+  positive: [
+    {flag:"🇬🇷", name:"Greece",          score:97, tag:"Democracy · Philosophy · Olympics · Mathematics"},
+    {flag:"🇬🇧", name:"United Kingdom",   score:94, tag:"Industrial Rev. · Parliament · NHS · Newton"},
+    {flag:"🇺🇸", name:"United States of America", score:91, tag:"Moon landing · Internet · Democracy model"},
+    {flag:"🇨🇳", name:"China",            score:89, tag:"Paper · Printing · Gunpowder · Compass"},
+    {flag:"🇫🇷", name:"France",           score:88, tag:"Enlightenment · Human Rights · Pasteur"},
+    {flag:"🇮🇹", name:"Italy",            score:86, tag:"Renaissance · First University · Roman Law"},
+    {flag:"🇮🇳", name:"India",            score:84, tag:"Zero · Chess · Yoga · Non-violent resistance"},
+    {flag:"🇩🇪", name:"Germany",          score:81, tag:"Printing Press · Reformation · Post-war rebuild"},
+    {flag:"🇵🇹", name:"Portugal",         score:79, tag:"Age of Exploration · Global trade routes"},
+    {flag:"🇯🇵", name:"Japan",            score:76, tag:"Tech exports · Oldest company · Cultural output"},
+  ],
+  negative: [
+    {flag:"🇩🇪", name:"Germany",          score:98, tag:"WWI leadership · WWII · Holocaust (6M+ killed)"},
+    {flag:"🇷🇺", name:"Russia",           score:93, tag:"Gulags · Soviet famines · Cold War · Invasions"},
+    {flag:"🇬🇧", name:"United Kingdom",   score:87, tag:"Colonial atrocities · Slave trade · Famines"},
+    {flag:"🇺🇸", name:"United States of America", score:82, tag:"Slavery · Atomic bombs · Vietnam · Iraq War"},
+    {flag:"🇯🇵", name:"Japan",            score:80, tag:"WWII Pacific · Nanking Massacre · Imperialism"},
+    {flag:"🇫🇷", name:"France",           score:74, tag:"Colonial brutality · Algerian War atrocities"},
+    {flag:"🇮🇶", name:"Iraq",             score:70, tag:"Chemical weapons · Kuwait invasion · Sectarian war"},
+    {flag:"🇸🇦", name:"Saudi Arabia",     score:67, tag:"Yemen War · Human rights · Extremism funding"},
+    {flag:"🇮🇷", name:"Iran",             score:64, tag:"Iran-Iraq War (1M deaths) · State terror"},
+    {flag:"🇦🇫", name:"Afghanistan",      score:58, tag:"Taliban rule · Opium trade · Perpetual conflict"},
+  ],
+};
+
+// ═══════════════════════════════════════════════════════════
+//  LEFT PANEL — QUIZ & LEADERBOARD LOGIC
+// ═══════════════════════════════════════════════════════════
+
+// ── Toggle left panel ────────────────────────────────────
+const lpanel  = document.getElementById('lpanel');
+const ltoggle = document.getElementById('ltoggle');
+let lpanelOpen = false;
+function openLPanel()  { 
+  lpanel.classList.add('open'); ltoggle.style.left = '320px'; ltoggle.textContent = '◀'; lpanelOpen = true; 
+  sfx.playSweep();
+}
+function closeLPanel() { 
+  lpanel.classList.remove('open'); ltoggle.style.left = '0'; ltoggle.textContent = '▶'; lpanelOpen = false; 
+  sfx.playSweep();
+}
+ltoggle.addEventListener('click', () => lpanelOpen ? closeLPanel() : openLPanel());
+
+// Open on load after a short delay
+setTimeout(openLPanel, 1200);
+
+// ── Tab switching ────────────────────────────────────────
+document.querySelectorAll('.ltab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.ltab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.lpane').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('pane-' + tab.dataset.pane).classList.add('active');
+  });
+});
+
+// ── Leaderboard Render ───────────────────────────────────
+function renderLeaderboard() {
+  const posEl = document.getElementById('lboard-pos');
+  const negEl = document.getElementById('lboard-neg');
+  const maxPos = LEADERBOARD.positive[0].score;
+  const maxNeg = LEADERBOARD.negative[0].score;
+
+  function rankClass(i) {
+    return i === 0 ? 'gold-r' : i === 1 ? 'silver-r' : i === 2 ? 'bronze-r' : '';
+  }
+  function medal(i) {
+    return i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
+  }
+
+  posEl.innerHTML = LEADERBOARD.positive.map((e, i) => `
+    <div class="lboard-row">
+      <div class="lboard-rank ${rankClass(i)}">${medal(i)}</div>
+      <div class="lboard-flag">${e.flag}</div>
+      <div class="lboard-info">
+        <div class="lboard-name">${e.name}</div>
+        <div class="lboard-tag">${e.tag}</div>
+        <div class="lboard-bar-wrap"><div class="lboard-bar pos" style="width:${Math.round(e.score/maxPos*100)}%"></div></div>
+      </div>
+    </div>`).join('');
+
+  negEl.innerHTML = LEADERBOARD.negative.map((e, i) => `
+    <div class="lboard-row">
+      <div class="lboard-rank ${rankClass(i)}">${medal(i)}</div>
+      <div class="lboard-flag">${e.flag}</div>
+      <div class="lboard-info">
+        <div class="lboard-name">${e.name}</div>
+        <div class="lboard-tag">${e.tag}</div>
+        <div class="lboard-bar-wrap"><div class="lboard-bar neg" style="width:${Math.round(e.score/maxNeg*100)}%"></div></div>
+      </div>
+    </div>`).join('');
+}
+renderLeaderboard();
+
+// ── Quiz Logic ───────────────────────────────────────────
+let quizActive = false;
+let currentClue = null;
+let quizShuffled = [];
+let quizIndex = 0;
+let attemptsLeft = 3;
+let quizScore = { correct: 0, total: 0, streak: 0, points: 0 };
+
+function shuffleArray(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function startQuiz() {
+  quizShuffled = shuffleArray(QUIZ_CLUES);
+  quizIndex = 0;
+  loadClue();
+}
+
+function loadClue() {
+  if (quizIndex >= quizShuffled.length) {
+    quizShuffled = shuffleArray(QUIZ_CLUES);
+    quizIndex = 0;
+  }
+  currentClue = quizShuffled[quizIndex];
+  quizIndex++;
+  attemptsLeft = 3;
+  quizActive = true;
+
+  document.getElementById('quiz-clue-text').textContent = currentClue.clue;
+  document.getElementById('quiz-hint').innerHTML = `<span style="color:var(--cyan)">🧭</span> ${currentClue.hint}`;
+  document.getElementById('quiz-feedback').className = 'hidden';
+  document.getElementById('quiz-feedback').style.display = 'none';
+  document.getElementById('quiz-correct-reveal').style.display = 'none';
+  document.getElementById('quiz-next-btn').style.display = 'none';
+  document.getElementById('quiz-skip-btn').style.display = 'block';
+  renderAttempts();
+  updateScoreDisplay();
+
+  // flash the clue card
+  const wrap = document.getElementById('quiz-clue-wrap');
+  wrap.style.borderColor = 'rgba(79,195,247,0.5)';
+  setTimeout(() => { wrap.style.borderColor = ''; }, 600);
+}
+
+function renderAttempts() {
+  const el = document.getElementById('quiz-attempts');
+  el.innerHTML = Array.from({length:3}, (_, i) =>
+    `<div class="attempt-dot ${i >= attemptsLeft ? 'used' : ''}"></div>`
+  ).join('') + `<span style="font-size:10px;color:var(--muted);margin-left:6px">${attemptsLeft} attempt${attemptsLeft !== 1 ? 's' : ''} left</span>`;
+}
+
+function updateScoreDisplay() {
+  document.getElementById('qs-correct').textContent = quizScore.correct;
+  document.getElementById('qs-total').textContent   = quizScore.total;
+  document.getElementById('qs-streak').textContent  = quizScore.streak;
+  document.getElementById('quiz-total').innerHTML   = `${quizScore.points} <span>pts</span>`;
+}
+
+function checkQuizAnswer(feat) {
+  if (!quizActive || !currentClue) return;
+  const guessedName = feat.properties.NAME;
+  const correct = guessedName === currentClue.country ||
+    guessedName.toLowerCase() === currentClue.country.toLowerCase();
+
+  const fb = document.getElementById('quiz-feedback');
+
+  if (correct) {
+    quizActive = false;
+    quizScore.correct++;
+    quizScore.total++;
+    quizScore.streak++;
+    const pts = attemptsLeft === 3 ? 100 : attemptsLeft === 2 ? 60 : 30;
+    quizScore.points += pts + (quizScore.streak > 2 ? 20 : 0);
+    updateScoreDisplay();
+
+    fb.className = 'correct';
+    sfx.playCorrect();
+    const streakBonus = quizScore.streak > 2 ? ` 🔥 +20 streak bonus!` : '';
+    fb.textContent = `✓ Correct! +${pts} pts${streakBonus}`;
+    fb.style.display = 'block';
+
+    document.getElementById('quiz-correct-reveal').style.display = 'block';
+    document.getElementById('quiz-correct-reveal').innerHTML =
+      `<strong>${DB[currentClue.country]?.flag || '🌐'} ${currentClue.country}</strong> — well done!`;
+
+    document.getElementById('quiz-skip-btn').style.display = 'none';
+    document.getElementById('quiz-next-btn').style.display = 'block';
+
+    // Also select the country to show its timeline
+    setTimeout(() => selectCountry(feat), 600);
+  } else {
+    attemptsLeft--;
+    quizScore.streak = 0;
+    updateScoreDisplay();
+    renderAttempts();
+
+    if (attemptsLeft <= 0) {
+      quizActive = false;
+      quizScore.total++;
+      quizScore.streak = 0;
+      updateScoreDisplay();
+      fb.className = 'wrong';
+      sfx.playWrong();
+      fb.textContent = `✗ Out of attempts! It was ${currentClue.country}.`;
+      fb.style.display = 'block';
+      document.getElementById('quiz-skip-btn').style.display = 'none';
+      document.getElementById('quiz-next-btn').style.display = 'block';
+    } else {
+      fb.className = 'wrong';
+      sfx.playWrong();
+      fb.textContent = `✗ Not quite! ${attemptsLeft} attempt${attemptsLeft !== 1 ? 's' : ''} left.`;
+      fb.style.display = 'block';
+      // Remove wrong feedback after 1.5s
+      setTimeout(() => { if (fb.className === 'wrong') fb.style.display = 'none'; }, 1500);
+    }
+  }
+}
+
+document.getElementById('quiz-next-btn').addEventListener('click', () => {
+  document.getElementById('quiz-next-btn').style.display = 'none';
+  loadClue();
+});
+
+document.getElementById('quiz-skip-btn').addEventListener('click', () => {
+  quizScore.total++;
+  quizScore.streak = 0;
+  updateScoreDisplay();
+  loadClue();
+});
+
+// Start quiz after globe loads (initiated via fetch callback below)
+function initQuizAfterLoad() { 
+  // No longer auto-starts the quiz. It stays on the Start Screen.
+}
+
+// ═══════════════════════════════════════════════════════════
+//  AUDIO SYNTHESIS SYSTEM (Web Audio API)
+// ═══════════════════════════════════════════════════════════
+class AudioSystem {
+  constructor() {
+    this.ctx = null;
+    this.muted = true;
+    this.bgOscs = [];
+    this.bgGain = null;
+    this.masterGain = null;
+    this.initialized = false;
+    this.themeTimeout = null;
+  }
+
+  init() {
+    if (this.initialized) return;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    
+    this.ctx = new AudioContextClass();
+    
+    // Master gain node
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.setValueAtTime(0, this.ctx.currentTime);
+    this.masterGain.connect(this.ctx.destination);
+    
+    // BG Music gain node
+    this.bgGain = this.ctx.createGain();
+    this.bgGain.gain.setValueAtTime(0.04, this.ctx.currentTime); // keep music quiet
+    this.bgGain.connect(this.masterGain);
+
+    this.startAmbientMusic();
+    this.initialized = true;
+  }
+
+  toggle() {
+    this.init();
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume();
+    }
+    
+    this.muted = !this.muted;
+    const targetVolume = this.muted ? 0 : 0.8;
+    this.masterGain.gain.linearRampToValueAtTime(targetVolume, this.ctx.currentTime + 0.3);
+    return this.muted;
+  }
+
+  startAmbientMusic() {
+    // Generate a retro chiptune Mii plaza theme!
+    const tempo = 72; // BPM
+    const beatDuration = 60 / tempo; // ~0.52s per beat
+    const sixteenth = beatDuration / 4; // ~0.13s
+    
+    // Mii Plaza main theme hook
+    // [freq, duration_in_sixteenths]
+    const melody = [
+      [369.99, 2], [440.00, 2], [554.37, 2], [493.88, 4], [440.00, 2], [369.99, 2], [293.66, 2], [0, 2],
+      [293.66, 2], [0, 2], [293.66, 2], [0, 2],
+      
+      [329.63, 2], [415.30, 2], [493.88, 2], [440.00, 4], [415.30, 2], [329.63, 2], [277.18, 2], [0, 2],
+      [277.18, 2], [0, 2], [277.18, 2], [0, 2],
+      
+      [369.99, 2], [440.00, 2], [554.37, 2], [493.88, 4], [440.00, 2], [369.99, 2], [293.66, 2], [0, 2],
+      [293.66, 2], [0, 2], [293.66, 2], [0, 2],
+      [493.88, 4], [0, 2], [440.00, 2], [415.30, 4], [329.63, 4]
+    ];
+    
+    const bass = [
+      [185.00, 2], [220.00, 2], [277.18, 2], [246.94, 4], [220.00, 2], [185.00, 2], [146.83, 2], [0, 2],
+      [146.83, 2], [0, 2], [146.83, 2], [0, 2],
+      
+      [164.81, 2], [207.65, 2], [246.94, 2], [220.00, 4], [207.65, 2], [164.81, 2], [138.59, 2], [0, 2],
+      [138.59, 2], [0, 2], [138.59, 2], [0, 2],
+      
+      [185.00, 2], [220.00, 2], [277.18, 2], [246.94, 4], [220.00, 2], [185.00, 2], [146.83, 2], [0, 2],
+      [146.83, 2], [0, 2], [146.83, 2], [0, 2],
+      [246.94, 4], [0, 2], [220.00, 2], [207.65, 4], [164.81, 4]
+    ];
+
+    let nextNoteTime = this.ctx.currentTime;
+    let melodyIndex = 0;
+    let bassIndex = 0;
+    
+    const playNextMelodyStep = () => {
+      if (this.muted) {
+        this.themeTimeout = setTimeout(playNextMelodyStep, 100);
+        return;
+      }
+      
+      const now = this.ctx.currentTime;
+      if (nextNoteTime < now) {
+        nextNoteTime = now;
+      }
+      
+      while (nextNoteTime < now + 0.1) {
+        // Play melody note
+        const mNode = melody[melodyIndex];
+        const mFreq = mNode[0];
+        const mDur = mNode[1] * sixteenth;
+        
+        if (mFreq > 0) {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle'; // triangle wave gives it a warm original Mii tone
+          osc.frequency.setValueAtTime(mFreq, nextNoteTime);
+          
+          gain.gain.setValueAtTime(0.18, nextNoteTime);
+          gain.gain.setValueAtTime(0.18, nextNoteTime + mDur - 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, nextNoteTime + mDur);
+          
+          osc.connect(gain);
+          gain.connect(this.bgGain);
+          osc.start(nextNoteTime);
+          osc.stop(nextNoteTime + mDur);
+        }
+        
+        // Play bass note
+        const bNode = bass[bassIndex];
+        const bFreq = bNode[0];
+        const bDur = bNode[1] * sixteenth;
+        
+        if (bFreq > 0) {
+          const oscB = this.ctx.createOscillator();
+          const gainB = this.ctx.createGain();
+          oscB.type = 'sine'; // sine bass is warm and low-end
+          oscB.frequency.setValueAtTime(bFreq, nextNoteTime);
+          
+          gainB.gain.setValueAtTime(0.24, nextNoteTime);
+          gainB.gain.setValueAtTime(0.24, nextNoteTime + bDur - 0.015);
+          gainB.gain.exponentialRampToValueAtTime(0.0001, nextNoteTime + bDur);
+          
+          oscB.connect(gainB);
+          gainB.connect(this.bgGain);
+          oscB.start(nextNoteTime);
+          oscB.stop(nextNoteTime + bDur);
+        }
+        
+        // Increment times & indices
+        nextNoteTime += mDur;
+        melodyIndex = (melodyIndex + 1) % melody.length;
+        bassIndex = (bassIndex + 1) % bass.length;
+      }
+      this.themeTimeout = setTimeout(playNextMelodyStep, 25);
+    };
+    
+    playNextMelodyStep();
+  }
+
+  playClick() {
+    if (!this.initialized || this.muted) return;
+    const now = this.ctx.currentTime;
+    
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(800, now);
+    osc.frequency.exponentialRampToValueAtTime(100, now + 0.05);
+    
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  playCountrySelect() {
+    if (!this.initialized || this.muted) return;
+    const now = this.ctx.currentTime;
+    
+    // Synthesize a retro metallic "Windows XP Error" style clang/chord
+    const freqs = [150, 220, 310]; // Low metallic chords
+    freqs.forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(idx === 0 ? 300 : 500, now);
+      
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+      
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      
+      osc.start(now);
+      osc.stop(now + 0.4);
+    });
+  }
+
+  playSweep() {
+    if (!this.initialized || this.muted) return;
+    const now = this.ctx.currentTime;
+    
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    const filter = this.ctx.createBiquadFilter();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(150, now);
+    osc.frequency.linearRampToValueAtTime(400, now + 0.38);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(200, now);
+    filter.frequency.exponentialRampToValueAtTime(1200, now + 0.38);
+
+    gain.gain.setValueAtTime(0.05, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+
+    osc.start(now);
+    osc.stop(now + 0.4);
+  }
+
+  playCorrect() {
+    if (!this.initialized || this.muted) return;
+    const now = this.ctx.currentTime;
+    
+    // Play an ascending chime (arpeggio: C5 -> E5 -> G5 -> C6)
+    const notes = [523.25, 659.25, 783.99, 1046.50];
+    notes.forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+      
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(0.06, now + idx * 0.08 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.4);
+      
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      
+      osc.start(now + idx * 0.08);
+      osc.stop(now + idx * 0.08 + 0.45);
+    });
+  }
+
+  playWrong() {
+    if (!this.initialized || this.muted) return;
+    const now = this.ctx.currentTime;
+    
+    // Clean retro cartoony fart pitch drop ("fahh") without clipping
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(100, now);
+    osc.frequency.linearRampToValueAtTime(45, now + 0.35);
+    
+    gain.gain.setValueAtTime(0.05, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+    
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    
+    osc.start(now);
+    osc.stop(now + 0.38);
+  }
+}
+const sfx = new AudioSystem();
+
+// Toggle sound button click
+document.getElementById('audio-toggle').addEventListener('click', () => {
+  const isMuted = sfx.toggle();
+  document.getElementById('audio-toggle').innerHTML = isMuted ? '🔇 Sound Off' : '🔊 Sound On';
+});
+
+// Automatically trigger click SFX for normal button and tab clicks
+document.addEventListener('click', (e) => {
+  if (e.target.closest('button') || e.target.closest('.ltab') || e.target.closest('.sr')) {
+    sfx.playClick();
+  }
+});
+
+// Start quiz button listener
+document.getElementById('quiz-start-btn').addEventListener('click', () => {
+  document.getElementById('quiz-start-screen').style.display = 'none';
+  document.getElementById('quiz-game-screen').style.display = 'flex';
+  startQuiz();
+});
+
+// Stop quiz button listener
+document.getElementById('quiz-stop-btn').addEventListener('click', () => {
+  quizActive = false;
+  quizScore = { correct: 0, total: 0, streak: 0, points: 0 };
+  updateScoreDisplay();
+  
+  document.getElementById('quiz-game-screen').style.display = 'none';
+  document.getElementById('quiz-start-screen').style.display = 'flex';
+  
+  // Clear any active feedback
+  document.getElementById('quiz-feedback').style.display = 'none';
+  document.getElementById('quiz-correct-reveal').style.display = 'none';
+  
+  if (selected) deselectCountry();
+});
+
+// ═══════════════════════════════════════════════════════════
+//  FETCH GEOJSON & RUN
+// ═══════════════════════════════════════════════════════════
+fetch('https://cdn.jsdelivr.net/gh/vasturiano/globe.gl/example/datasets/ne_110m_admin_0_countries.geojson')
+  .then(res => res.json())
+  .then(geojson => {
+    countryList = geojson.features
+      .map(f => ({
+        name: featureCountryName(f),
+        feature: f
+      }))
+      .filter(c => c.name);
+
+    // Load geometry features into globe
+    myGlobe.polygonsData(geojson.features);
+
+    // Fade out loading screen
+    setTimeout(() => {
+      document.getElementById('loading').classList.add('gone');
+      initQuizAfterLoad();
+    }, 500);
+  })
+  .catch(err => {
+    console.error("Error loading GeoJSON map data:", err);
+    document.getElementById('loading').innerHTML =
+      '<p style="color:#f77;font-size:13px">⚠ Could not load map data.<br>Check your internet connection.</p>';
+  });
+</script>
+</body>
+</html>
